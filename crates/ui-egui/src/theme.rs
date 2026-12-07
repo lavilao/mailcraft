@@ -307,10 +307,10 @@ impl Tokens {
         let border = c(0xDD, 0xE2, 0xEA);
         let text = c(0x1D, 0x23, 0x30);
         let hover = c(0xE8, 0xEC, 0xF2);
-        let accent = c(0x0F, 0x68, 0xF0);
+        let accent = c(0x22, 0x2E, 0x58);
         let on_accent = Color32::WHITE;
-        let soft = c(0xE3, 0xED, 0xFF);
-        let selection = c(0xEE, 0xF4, 0xFF);
+        let soft = c(0xEE, 0xF5, 0xD9);
+        let selection = c(0xF2, 0xF8, 0xE2);
         let input_border = c(0x7F, 0x8A, 0x9E);
         Tokens {
             dark: false,
@@ -333,7 +333,7 @@ impl Tokens {
             pressed: c(0xD6, 0xDC, 0xE6),
             checked: soft,
             accent,
-            accent_text: c(0x06, 0x34, 0xC4),
+            accent_text: c(0x22, 0x2E, 0x58),
             on_accent,
             input: Color32::WHITE,
             input_border,
@@ -348,7 +348,7 @@ impl Tokens {
             menu: Color32::WHITE,
             blue: c(0x2F, 0x6F, 0xD0),
             red: c(0xD1, 0x3B, 0x3B),
-            green: c(0x1F, 0x7A, 0x4D),
+            green: c(0x5D, 0x7A, 0x12),
             orange: c(0xB8, 0x5C, 0x08),
             icon_red: c(0xC4, 0x31, 0x4B),
             icon_yellow: c(0x9C, 0x67, 0x00),

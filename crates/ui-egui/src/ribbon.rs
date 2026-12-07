@@ -534,6 +534,7 @@ pub(crate) fn describe_tab(app: &MailApp, name: &str) -> Tab {
             Module::Calendar => (home_calendar(app), "Home calendar"),
             Module::People => (home_people(app), "Home people"),
             Module::Tasks => (home_tasks(app), "Home tasks"),
+            Module::Horario => (Tab::of(Vec::new()), "Inicio horario"),
         },
     };
     if app.services.recent_attachments.is_some() {

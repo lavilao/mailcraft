@@ -3595,6 +3595,7 @@ dependencies = [
  "js-sys",
  "log",
  "mailcraft-engine",
+ "mailcraft-horario",
  "mailcraft-host",
  "mailcraft-html",
  "mailcraft-i18n",

@@ -24,6 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.reminders", "Reminders Window", "View › Window", reminders)
             .pure()
             .params("{} — answers the reminders that are due now: events inside their reminder time, or that ended less than a day ago"),
+        CommandSpec::new("view.horario", "Horario", "Navigation", horario).reads(),
         CommandSpec::new("view.mail", "Mail", "Navigation", mail).reads().key("Mod+1"),
         CommandSpec::new("view.calendar", "Calendar", "Navigation", calendar).reads().key("Mod+2"),
         CommandSpec::new("view.people", "People", "Navigation", people).reads().key("Mod+3"),
@@ -116,6 +117,10 @@ const GROUP: &str = r#"{"group"?: string (a heading as the list names it: "Last 
 fn module(s: &mut Session, m: Module) -> CmdResult {
     s.view.module = m;
     Ok(json!({"module": m}))
+}
+
+fn horario(s: &mut Session, _: &Value) -> CmdResult {
+    module(s, Module::Horario)
 }
 
 fn mail(s: &mut Session, _: &Value) -> CmdResult {

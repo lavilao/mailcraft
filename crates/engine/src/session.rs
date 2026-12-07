@@ -67,7 +67,9 @@ pub enum Part {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Module {
+    /// The timetable of this fork: what the window opens on.
     #[default]
+    Horario,
     Mail,
     Calendar,
     People,
@@ -75,10 +77,13 @@ pub enum Module {
 }
 
 impl Module {
-    pub const ALL: [Module; 4] = [Module::Mail, Module::Calendar, Module::People, Module::Tasks];
+    /// What the window offers: the timetable this fork is for, and the calendar, contacts and
+    /// tasks kept from the mail client. Mail is not among them: it is not what this program does.
+    pub const ALL: [Module; 4] = [Module::Horario, Module::Calendar, Module::People, Module::Tasks];
 
     pub fn label(self) -> &'static str {
         match self {
+            Module::Horario => "Horario",
             Module::Mail => "Mail",
             Module::Calendar => "Calendar",
             Module::People => "People",
@@ -387,7 +392,7 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         ViewState {
-            module: Module::Mail,
+            module: Module::Horario,
             folder: 0,
             sort: SortBy::Date,
             sort_descending: true,

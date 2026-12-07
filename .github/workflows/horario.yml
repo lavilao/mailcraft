@@ -1,19 +1,27 @@
-# The timetable generator's own gate (`crates/horario`, the UHO fork's domain crate): formatting,
-# clippy with warnings as errors, its tests, and a release build of the `horario-uho` command line
-# tool kept as an artifact. It runs on every push, so work on the fork is checked without waiting
-# for the whole MailCraft suite (`ci.yml`), which only runs on main and on pull requests.
+# The timetable generator's own gate: formatting, clippy with warnings as errors and the tests of
+# `crates/horario` (the fork's domain crate), a release build of the `horario-uho` command line tool
+# kept as an artifact, and — because 4 GB of RAM cannot link the desktop app everywhere — a real
+# build of `mailcraft` with the timetable module and the screen's own tests. It runs on every push
+# that touches the timetable, the engine or the window, so work on the fork is checked without
+# waiting for the whole MailCraft suite (`ci.yml`), which only runs on main and on pull requests.
 name: Horario
 
 on:
   push:
     paths:
       - 'crates/horario/**'
+      - 'crates/engine/**'
+      - 'crates/ui-egui/**'
+      - 'apps/mailcraft/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/horario.yml'
   pull_request:
     paths:
       - 'crates/horario/**'
+      - 'crates/engine/**'
+      - 'crates/ui-egui/**'
+      - 'apps/mailcraft/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/horario.yml'
@@ -34,6 +42,7 @@ jobs:
   lint:
     name: Format and clippy
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +61,7 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,9 +73,39 @@ jobs:
       - name: Tests
         run: cargo test -p mailcraft-horario
 
+  app:
+    name: Build the app and test the timetable screen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # egui's window backends dlopen their libraries, so the build does not need the headers; they
+      # are here so a later run of the binary on this runner is not refused by a missing library.
+      - name: System libraries for the window
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libx11-dev libwayland-dev libgl1-mesa-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: horario-app
+      - name: Type-check the desktop app and every target
+        run: cargo check -p mailcraft --all-targets
+      - name: Link the desktop app (the check this repository's fork could not run)
+        run: cargo build -p mailcraft
+      - name: Clippy the engine and the timetable crate
+        run: cargo clippy -p mailcraft-engine -p mailcraft-horario --all-targets -- -D warnings
+      - name: Tests of the timetable screen
+        run: cargo test -p mailcraft-ui-egui --lib horario_tests
+
   build:
     name: Build the command line tool
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:

@@ -72,6 +72,8 @@ mod attachment_open;
 #[cfg(test)]
 mod attachment_preview_rtl_tests;
 #[cfg(test)]
+mod horario_tests;
+#[cfg(test)]
 mod keep_pictures_tests;
 #[cfg(test)]
 mod rtl_dialogs_tests;
@@ -164,6 +166,7 @@ mod follow_up_tick;
 mod font_index;
 #[cfg(test)]
 mod foreign_sign_in_tests;
+mod horario;
 pub mod signature_files;
 
 #[cfg(test)]
@@ -1907,6 +1910,8 @@ pub struct MailApp {
     /// was (`encryption::shown`): the keys aren't read again every frame.
     pub(crate) encryption_shown: Option<(u64, mailcraft_engine::cmd::encrypting::Will)>,
     pub ui: UiState,
+    /// The timetable: the UHO fork's own domain, its screen and its exports.
+    pub horario: horario::HorarioApp,
     /// Words ignored for this run (Ignore All). Not saved. Capped at the custom dictionary's limit.
     pub(crate) spelling_ignored: std::collections::BTreeSet<String>,
     /// Bumped when as-you-type, the default language, the custom dictionary, Ignore All or the
@@ -2383,6 +2388,7 @@ impl MailApp {
             security: security::State::default(),
             encryption_shown: None,
             ui: UiState::default(),
+            horario: horario::HorarioApp::nuevo(),
             spelling_ignored: Default::default(),
             spelling_rev: 0,
             attachment_selection: None,
@@ -6550,6 +6556,7 @@ impl MailApp {
             nav::module_bar(self, ui);
             ribbon::show(self, ui);
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| match self.session.view.module {
+                mailcraft_engine::Module::Horario => horario::show(self, ui),
                 mailcraft_engine::Module::Mail => mail_view::show(self, ui),
                 mailcraft_engine::Module::Calendar => calendar_view::show(self, ui),
                 mailcraft_engine::Module::People => people_view::show(self, ui),

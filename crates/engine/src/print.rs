@@ -122,6 +122,7 @@ impl What {
     /// What the module in view prints.
     pub fn of_view(s: &Session) -> What {
         match s.view.module {
+            crate::Module::Horario => What::Calendar { from: None, to: None, style: None },
             crate::Module::Mail => What::Messages,
             crate::Module::Calendar => What::Calendar { from: None, to: None, style: None },
             crate::Module::People => What::Contacts,

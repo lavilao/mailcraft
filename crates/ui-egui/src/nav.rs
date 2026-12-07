@@ -115,6 +115,7 @@ pub fn module_bar(app: &mut MailApp, ui: &mut Ui) {
 /// fills in, and the form that opens with it. `None` for Mail.
 fn dropped_as(m: Module) -> Option<(&'static str, &'static str)> {
     match m {
+        Module::Horario => None,
         Module::Calendar => Some(("appointment", "event")),
         Module::Tasks => Some(("task", "task")),
         Module::People => Some(("contact", "contact")),
@@ -132,6 +133,7 @@ pub(crate) use mailcraft_engine::sync_driver::fetch::DROP;
 /// message of which only the server's short preview is here waits to be downloaded first.
 pub(crate) fn drop_on_module(app: &mut MailApp, m: Module, dragged: &[Id]) {
     let name = match m {
+        Module::Horario => return,
         Module::Calendar => "calendar",
         Module::Tasks => "tasks",
         Module::People => "people",
@@ -194,7 +196,7 @@ const FOOT_NAME_ROOM: f32 = 22.0;
 /// The icon and command id of each module, in the order both the bar and the foot show them.
 fn module_buttons() -> [(Module, &'static str, &'static str); 4] {
     [
-        (Module::Mail, "mail", "view.mail"),
+        (Module::Horario, "calendar", "view.horario"),
         (Module::Calendar, "calendar", "view.calendar"),
         (Module::People, "people", "view.people"),
         (Module::Tasks, "tasks", "view.tasks"),

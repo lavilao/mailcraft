@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The timetable screen's state, without a window: the forms keep, change and delete what they
+//! say they do, a version is saved and restored, and the three exports write real files.
+
+use mailcraft_horario::modelo::{Filtro, Horario};
+
+use crate::horario::{Borrado, Formulario, HorarioApp, Seccion};
+
+fn app() -> (HorarioApp, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut app = HorarioApp {
+        horario: Horario::demo(),
+        seccion: Seccion::Horario,
+        filtro: Filtro::Todo,
+        ruta: dir.path().join("horario.json"),
+        aviso: None,
+        form: None,
+        borrar: None,
+        propuesta: None,
+        ultimo_html: None,
+        ultimo_ics: None,
+        ultimo_correo: None,
+    };
+    app.guardar();
+    (app, dir)
+}
+
+#[test]
+fn a_teacher_is_added_changed_and_deleted() {
+    let (mut app, _dir) = app();
+    let antes = app.horario.profesores.len();
+    app.aplicar_docente(Formulario::Docente {
+        id: None,
+        nombre: "  MsC. Prueba de Docente  ".into(),
+        categoria: 2,
+        departamento: 1,
+        correo: "prueba@uho.edu.cu".into(),
+        umbral: "12".into(),
+    });
+    assert_eq!(app.horario.profesores.len(), antes + 1);
+    let nuevo = app.horario.profesores.iter().find(|p| p.nombre == "MsC. Prueba de Docente").expect("the teacher just added");
+    assert_eq!(nuevo.umbral, Some(12));
+    assert_eq!(nuevo.categoria, "Auxiliar");
+    assert_eq!(nuevo.departamento, "Matemática");
+    let id = nuevo.id.clone();
+
+    app.aplicar_docente(Formulario::Docente {
+        id: Some(id.clone()),
+        nombre: "MsC. Prueba Corregida".into(),
+        categoria: 2,
+        departamento: 1,
+        correo: "prueba@uho.edu.cu".into(),
+        umbral: String::new(),
+    });
+    assert_eq!(app.horario.profesores.len(), antes + 1);
+    let corregido = app.horario.profesor(&id).expect("the teacher");
+    assert_eq!(corregido.nombre, "MsC. Prueba Corregida");
+    assert_eq!(corregido.umbral, None);
+
+    app.aplicar_borrado(Borrado::Docente(id.clone(), corregido.nombre.clone()));
+    assert!(app.horario.profesor(&id).is_none());
+    assert_eq!(app.horario.profesores.len(), antes);
+}
+
+#[test]
+fn a_subject_group_and_its_lesson_are_kept_and_removed() {
+    let (mut app, _dir) = app();
+    let asignaturas = app.horario.asignaturas.len();
+    app.aplicar_asignatura(Formulario::Asignatura {
+        id: None,
+        nombre: "Prueba de asignatura".into(),
+        codigo: "PRU-101".into(),
+        grupo: 0,
+        profesor: 1,
+        encuentros: "2".into(),
+        horas: "2".into(),
+        tipo: 1,
+        local: 0,
+        observaciones: String::new(),
+    });
+    assert_eq!(app.horario.asignaturas.len(), asignaturas + 1);
+    let nueva = app.horario.asignaturas.iter().find(|a| a.nombre == "Prueba de asignatura").expect("the subject just added");
+    let indice = app.horario.asignaturas.iter().position(|a| a.id == nueva.id).expect("its place");
+    assert_eq!(nueva.encuentros, 2);
+    let id = nueva.id.clone();
+
+    let lecciones = app.horario.lecciones().len();
+    app.aplicar_leccion(Formulario::Leccion { id: None, asignatura: indice, dia: 2, turno: 1, local: 0, nota: "Traer guía".into() });
+    assert_eq!(app.horario.lecciones().len(), lecciones + 1);
+    let puesta = app.horario.lecciones().iter().find(|l| l.asignatura == id).expect("the lesson just placed");
+    assert_eq!(puesta.dia, 2);
+    assert_eq!(puesta.nota, "Traer guía");
+    let leccion_id = puesta.id.clone();
+
+    app.aplicar_borrado(Borrado::Leccion(leccion_id, "Prueba de asignatura".into()));
+    assert!(!app.horario.lecciones().iter().any(|l| l.asignatura == id));
+
+    app.aplicar_borrado(Borrado::Asignatura(id.clone(), "Prueba de asignatura".into()));
+    assert!(app.horario.asignatura(&id).is_none());
+    assert_eq!(app.horario.asignaturas.len(), asignaturas);
+}
+
+#[test]
+fn a_version_is_saved_restored_and_the_last_one_cannot_go() {
+    let (mut app, _dir) = app();
+    let versiones = app.horario.versiones.len();
+    app.guardar_version("Antes del cambio", "La que se enseña en el consejo");
+    assert_eq!(app.horario.versiones.len(), versiones + 1);
+    let nueva = app.horario.activa().expect("the version just saved");
+    assert_eq!(nueva.nombre, "Antes del cambio");
+    let id = nueva.id.clone();
+
+    let activa_antes = app.horario.lecciones().len();
+    if let Some(version) = app.horario.activa_mut() {
+        version.lecciones.clear();
+    }
+    assert_eq!(app.horario.lecciones().len(), 0);
+    let restaurada = app.horario.restaurar_version(&id).expect("a restored copy");
+    app.horario.activa = restaurada;
+    assert_eq!(app.horario.lecciones().len(), activa_antes);
+
+    // The last version is never deleted: the plan always has one.
+    while app.horario.versiones.len() > 1 {
+        let id = app.horario.versiones[0].id.clone();
+        app.aplicar_borrado(Borrado::Version(id.clone(), "una versión".into()));
+    }
+    assert_eq!(app.horario.versiones.len(), 1);
+    let ultima = app.horario.versiones[0].id.clone();
+    app.aplicar_borrado(Borrado::Version(ultima, "la última".into()));
+    assert_eq!(app.horario.versiones.len(), 1);
+}
+
+#[test]
+fn the_three_exports_write_real_files() {
+    let (mut app, dir) = app();
+    app.exportar_html();
+    let html = app.ultimo_html.clone().expect("the HTML was written");
+    let texto = std::fs::read_to_string(&html).expect("the HTML file");
+    assert!(texto.starts_with("<!DOCTYPE html>"));
+    assert!(texto.contains("Universidad de Holguín"));
+    assert!(texto.contains("222e58"));
+    assert!(html.starts_with(&dir.path().display().to_string()));
+
+    app.exportar_ics();
+    let ics = app.ultimo_ics.clone().expect("the ICS was written");
+    let calendario = std::fs::read_to_string(&ics).expect("the ICS file");
+    assert!(calendario.starts_with("BEGIN:VCALENDAR"));
+    assert!(calendario.contains("BEGIN:VEVENT"));
+
+    app.preparar_correo();
+    let correo = app.ultimo_correo.clone().expect("the draft");
+    assert!(!correo.asunto.is_empty());
+    assert!(correo.cuerpo.contains("Horario"));
+}
