@@ -2,6 +2,16 @@
 
 MailCraft is a clean-room, open-source, Rust-native mail, calendar, contacts and tasks program targeting Microsoft Outlook parity — and going further on speed, openness, privacy and agent control. It runs natively on macOS, Windows, Linux and BSD, and on the web via WASM. It follows the conventions of its siblings: `../wordcraft` (Word), `../photocraft` (Photoshop), `../pdfcraft` (Acrobat), `../gridcraft` (Excel), `../designcraft` (InDesign) and the rest.
 
+## This fork is being turned into the UHO timetable generator
+
+This checkout is a fork of MailCraft that the owner is repurposing as the **Generador de horarios docentes de la Universidad de Holguín** for the MAIPA master's degree (*Matemática aplicada e Informática para la administración*, UHO, Facultad de Informática y Matemática). Keep MailCraft's architecture and reuse what fits (mail, contacts, calendar, iCalendar, the engine's command registry, the egui front end); build the timetable **inside the crates and the UI**, never in a separate application folder. An earlier attempt created `horario-uho/`; it was removed and must not come back.
+
+- **Where the timetable lives:** `crates/horario` (`mailcraft-horario`) holds the domain — teachers, groups, subject-groups, rooms, period slots, lessons, versions — plus conflict detection, teaching load and overload, the greedy generator, and the visual HTML + iCalendar exports and the centre's email draft. Its tests are `modelo_tests.rs`, `analisis_tests.rs` and `exportar_tests.rs`, declared from `lib.rs` with `#[cfg(test)]`; the command-line front end is `src/main.rs` (`cargo run -q -p mailcraft-horario -- resumen`).
+- **Interface:** the egui window must become the timetable app: open on the week grid, large controls for an older claustrum, Spanish labels, the UHO's colours (navy `#222e58` with lime `#92b921` accents, Open Sans body text, condensed Oswald-style headings), and the mail-only surfaces that mean nothing to the vicedecanato hidden or gone. Keep MailCraft's module and command plumbing rather than inventing a second navigation.
+- **Requirements to keep** (they are the thesis's subject): lessons as calendar events; conflict detection for teacher, group and room plus declared availability; automatic overload calculation; versions of the timetable (create, compare, restore); export by teacher, year, subject, group and career to HTML and ICS; a draft message for the centre's mail account; no account or server needed to plan a timetable.
+- **Data:** everything in `crates/horario/src/modelo.rs::demo()` is invented for demonstration, and it carries one deliberate teacher conflict so detection can be shown. Never wire it to a real mailbox or commit a real roster.
+- **The gates do not change:** no panics in non-test code, tests in files of their own, SPDX lines on every Rust file, and `cargo xtask ci` before a commit (`cargo test -p mailcraft-horario` while working on this crate).
+
 ## Start every session here
 1. Read `plan/STATUS.md` (current milestone, next task) if it exists. `plan/` is gitignored (local only); if it's missing, start from `ROADMAP.md` (the beta checklist and the steps to it) and `docs/gaps.md`.
 2. Don't stop to ask unless a decision is genuinely the owner's (licensing, publishing, pushing to new remotes, secrets, anything that touches a real mail account).
@@ -86,3 +96,23 @@ Before every commit: `cargo xtask ci` (fmt, clippy -D warnings, tests, assets, s
 Progress docs: two roadmap documents, `ROADMAP.md` (the direction: stage, headline numbers and how they are estimated, the assessment by area, the beta checklist and the steps to beta, after beta, the browser build, progress log) and `docs/gaps.md` (the ranked list of shortfalls and rough edges); `docs/architecture.md`; and the parity checklists `docs/parity-checklist.md` (generated), `docs/ui-parity.md`, `docs/file-format-parity.md`, `docs/calendar-parity.md`. When work lands, update the gap, the parity checklist, the beta checklist's status when an item moves, and the progress log, as a fragment, `docs/log.d/ROADMAP/progress/<issue>.md`; a user-visible fix adds its line, with its issue linked, as a fragment of its own, `packaging/release-notes.d/fixes/<issue>.md` (a new feature: `new/<issue>.md`), not in `packaging/release-notes.md` itself, so pull requests don't conflict there (`docs/releasing.md`); and for each touched doc, add a row to its revision history as a fragment, `docs/log.d/<doc without .md>/revisions/<issue>.md`, which is where what changed is said and what kind of change it is (`minor`, `patch` or `major`). A pull request leaves the doc's status line (**Last updated** and **Change**) alone: the release pull request sets it from the fragments when it joins them in (`docs/log.d/README.md`), so that two pull requests touching the same doc never conflict there (#495).
 
 **Issues the wider UCS Labs suite needs from MailCraft** get the `suite` label ("needed by the wider suite"); keep their text about MailCraft itself.
+
+## Timetable extras: implemented and considered
+
+Beyond the master's list (calendar events, HTML and ICS export, versions, centre email, conflict detection, overload, teacher CRUD, large controls, export by year, subject and teacher), the fork adds or plans these, and `docs/horario.md` is where they belong when they grow:
+
+- **Implemented in `crates/horario`:**
+  - **Whole-degree views:** the filter covers the career and the group as well as the year, the subject and the teacher, and the HTML/ICS/email exports carry the same filter, so one timetable can be published per group or per career.
+  - **Rooms as first-class data:** capacity against the group's enrolment, preferred room per subject, and room double-booking as a conflict, not just teacher and group clashes.
+  - **Declared unavailability:** each teacher carries blocked day-and-slot pairs, and the generator never schedules into them.
+  - **Coverage and pending meetings:** subjects with no teacher, subjects whose weekly meetings were not all placed, and the share of the plan that is actually timetabled are reported as indicators.
+  - **Greedy generator with a preview:** `generar` fills the free slots without creating clashes, keeps what is already placed unless asked to redo it, and reports how many lessons it placed and how many hours it added before anything is saved.
+  - **Version comparison:** two versions are compared lesson by lesson (added, removed, moved in day, slot or room) rather than by whole-file diff.
+  - **Print-ready A4 landscape document:** the exported HTML is a single self-contained file with no scripts and no external assets, so it opens on a machine with no network and prints as handed out.
+  - **Calendar series, not single events:** each lesson becomes one weekly `VEVENT` with `UNTIL` at the period's end, so a teacher imports fifteen weeks in one entry.
+- **Considered, not built (the design leaves room):**
+  - **Room and teacher substitution suggestions** when a clash has to be broken: the analysis already reports the clashing lessons, so a "move this one here" list is the next step.
+  - **Importing the claustro and the plan of study** from a spreadsheet or the centre's PDF, instead of typing teachers and subjects.
+  - **Publishing to the faculty's web page** and a read-only link per group, once the export's HTML is the agreed format.
+  - **Per-teacher workload balance** as a target (spread hours evenly) instead of only a ceiling.
+  - **Audit trail of who changed a version and when**, for the vicedecanato's sign-off.

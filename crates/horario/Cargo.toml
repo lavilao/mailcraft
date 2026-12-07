@@ -1,0 +1,17 @@
+[package]
+name = "mailcraft-horario"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generador de horarios docentes de la Universidad de Holguín (MAIPA): modelo, conflictos, carga docente, versiones y exportación visual a HTML e iCalendar"
+
+[[bin]]
+name = "horario-uho"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

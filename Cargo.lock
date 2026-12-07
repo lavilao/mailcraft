@@ -3277,6 +3277,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailcraft-horario"
+version = "0.16.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mailcraft-host"
 version = "0.16.0"
 dependencies = [

@@ -1,0 +1,93 @@
+# The timetable generator's own gate (`crates/horario`, the UHO fork's domain crate): formatting,
+# clippy with warnings as errors, its tests, and a release build of the `horario-uho` command line
+# tool kept as an artifact. It runs on every push, so work on the fork is checked without waiting
+# for the whole MailCraft suite (`ci.yml`), which only runs on main and on pull requests.
+name: Horario
+
+on:
+  push:
+    paths:
+      - 'crates/horario/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/horario.yml'
+  pull_request:
+    paths:
+      - 'crates/horario/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/horario.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_NET_RETRY: 10
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: horario-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Format and clippy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: horario-lint
+      - name: Formatting
+        run: cargo fmt -p mailcraft-horario --check
+      - name: Clippy
+        run: cargo clippy -p mailcraft-horario --all-targets -- -D warnings
+
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: horario-test
+      - name: Tests
+        run: cargo test -p mailcraft-horario
+
+  build:
+    name: Build the command line tool
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: horario-build
+      - name: Release build
+        run: cargo build --release -p mailcraft-horario
+      - name: The tool answers
+        run: |
+          ./target/release/horario-uho demo
+          ./target/release/horario-uho resumen
+          ./target/release/horario-uho exportar-html --salida horario.html
+          ./target/release/horario-uho exportar-ics --salida horario.ics
+          test -s horario.html && test -s horario.ics
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horario-uho-linux
+          path: |
+            target/release/horario-uho
+            horario.html
+            horario.ics
+          if-no-files-found: error
