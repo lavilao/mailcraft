@@ -137,8 +137,11 @@ jobs:
       - name: Explain a failure in the checks tab
         if: failure()
         run: |
-          grep -E "panicked|assertion|^error|FAILED|left:|right:|test result|rejilla:|docentes:|formulario" screen-tests.log | head -60 |
-            while IFS= read -r line; do echo "::error title=Prueba del horario::${line}"; done
+          if [ -f screen-tests.log ]; then
+            grep -E "error|panicked|assertion|FAILED|left:|right:|rejilla:|docentes:|formulario" screen-tests.log | head -40 |
+              while IFS= read -r line; do echo "::error title=Prueba del horario::${line}"; done
+            echo "::notice title=Final del registro (base64)::$(tail -c 3000 screen-tests.log | base64 -w0)"
+          fi
 
   build:
     name: Build the command line tool

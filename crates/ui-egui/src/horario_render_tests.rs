@@ -9,7 +9,7 @@
 use egui::Rect;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 
 use crate::horario::{HorarioApp, Seccion};
@@ -165,7 +165,8 @@ fn the_window_paints_the_grid_in_the_universitys_colours() {
 #[test]
 fn the_controls_are_big_enough_for_third_age_eyes() {
     let ventana = ventana();
-    let estilo = ventana.ctx.style();
+    // The screen paints with both themes' styles ordered the same way, so either reads the sizes.
+    let estilo = ventana.ctx.style_of(egui::Theme::Light);
     assert!(estilo.spacing.interact_size.y >= 44.0, "every target is at least 44 pt tall");
     let cuerpo = estilo.text_styles.get(&egui::TextStyle::Body).map_or(0.0, |f| f.size);
     let botones = estilo.text_styles.get(&egui::TextStyle::Button).map_or(0.0, |f| f.size);
