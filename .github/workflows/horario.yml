@@ -84,12 +84,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      # egui's window backends dlopen their libraries, so the build does not need the headers; they
-      # are here so a later run of the binary on this runner is not refused by a missing library.
-      - name: System libraries for the window
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libx11-dev libwayland-dev libgl1-mesa-dev
+      # No apt step: egui's window backends dlopen X11, Wayland, xkbcommon and the GL loader at run
+      # time, so building and linking the app need no development headers (the run on the other
+      # branch linked it on a bare runner). Installing them only made this job wait on a mirror.
       - uses: Swatinem/rust-cache@v2
         with:
           key: horario-app
