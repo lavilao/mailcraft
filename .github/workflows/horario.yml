@@ -109,7 +109,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: horario-screen
+      # A runner has no screen and no graphics card: the window is drawn by Vulkan's software
+      # device (lavapipe), which is what wgpu finds and renders the frame with.
+      - name: Give the runner a software graphics device
+        run: |
+          sudo timeout 90 apt-get update -qq || echo "the package lists were already there"
+          sudo timeout 240 apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          ls /usr/share/vulkan/icd.d/ || true
       - name: Run the screen's tests and paint the window
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
         run: |
           set -o pipefail
           MAILCRAFT_SHOTS_DIR="$PWD/target/horario-shots" \
