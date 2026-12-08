@@ -96,8 +96,30 @@ jobs:
         run: cargo build -p mailcraft
       - name: Clippy the engine and the timetable crate
         run: cargo clippy -p mailcraft-engine -p mailcraft-horario --all-targets -- -D warnings
-      - name: Tests of the timetable screen
-        run: cargo test -p mailcraft-ui-egui --lib horario_tests
+
+  screen:
+    name: Tests of the timetable screen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: horario-screen
+      - name: Run the screen's tests
+        run: |
+          set -o pipefail
+          cargo test -p mailcraft-ui-egui --lib horario_tests 2>&1 | tee screen-tests.log
+      # A failure is written into the run's annotations as well as its log, so the reason is visible
+      # from the checks tab and the API without the job's log archive.
+      - name: Explain a failure in the checks tab
+        if: failure()
+        run: |
+          grep -E "panicked|assertion|^error|FAILED|left:|right:|test result" screen-tests.log | head -40 |
+            while IFS= read -r line; do echo "::error title=Prueba del horario::${line}"; done
 
   build:
     name: Build the command line tool
