@@ -111,7 +111,11 @@ fn a_version_is_saved_restored_and_the_last_one_cannot_go() {
     assert_eq!(nueva.nombre, "Antes del cambio");
     let id = nueva.id.clone();
 
+    // A second version is the work in progress: emptying it leaves the saved one alone, which is
+    // what restoring must bring back.
+    app.guardar_version("Trabajo en curso", "");
     let activa_antes = app.horario.lecciones().len();
+    assert_eq!(activa_antes, 34);
     if let Some(version) = app.horario.activa_mut() {
         version.lecciones.clear();
     }
