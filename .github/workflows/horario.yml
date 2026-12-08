@@ -109,16 +109,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: horario-screen
-      - name: Run the screen's tests
+      - name: Run the screen's tests and paint the window
         run: |
           set -o pipefail
-          cargo test -p mailcraft-ui-egui --lib horario_tests 2>&1 | tee screen-tests.log
+          MAILCRAFT_SHOTS_DIR="$PWD/target/horario-shots" \
+            cargo test -p mailcraft-ui-egui --lib horario -- --nocapture 2>&1 | tee screen-tests.log
+      # The frames themselves, for anyone to look at: the screen rendered offscreen, so a green run
+      # here is a painted window and not merely a compiled one.
+      - name: Keep the frames of the window
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horario-window
+          path: target/horario-shots
+          if-no-files-found: warn
+      # A small copy of the frame travels in the run's annotations, which the checks API serves
+      # without the repository's admin rights.
+      - name: Show the frame in the checks tab
+        if: always()
+        run: |
+          miniatura=target/horario-shots/horario-rejilla-mini.png
+          if [ -f "$miniatura" ]; then
+            echo "::notice title=Fotograma del horario (PNG en base64)::$(base64 -w0 "$miniatura")"
+          fi
       # A failure is written into the run's annotations as well as its log, so the reason is visible
       # from the checks tab and the API without the job's log archive.
       - name: Explain a failure in the checks tab
         if: failure()
         run: |
-          grep -E "panicked|assertion|^error|FAILED|left:|right:|test result" screen-tests.log | head -40 |
+          grep -E "panicked|assertion|^error|FAILED|left:|right:|test result|rejilla:|docentes:|formulario" screen-tests.log | head -60 |
             while IFS= read -r line; do echo "::error title=Prueba del horario::${line}"; done
 
   build:

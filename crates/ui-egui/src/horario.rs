@@ -418,7 +418,7 @@ pub fn show(app: &mut MailApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     estilo(&ctx);
     ui.scope(|ui| {
-        egui::Panel::right("horario_analisis").exact_size(430.0).resizable(true).frame(egui::Frame::NONE.fill(CREMA)).show(ui, |ui| {
+        egui::Panel::right("horario_analisis").exact_size(400.0).resizable(true).frame(egui::Frame::NONE.fill(CREMA)).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| analisis(app, ui));
         });
         egui::Panel::top("horario_cabecera").frame(egui::Frame::NONE.fill(AZUL)).show(ui, |ui| cabecera(app, ui));
@@ -432,7 +432,7 @@ pub fn show(app: &mut MailApp, ui: &mut Ui) {
                 });
                 ui.separator();
             }
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.horario.seccion {
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match app.horario.seccion {
                 Seccion::Horario => rejilla(app, ui),
                 Seccion::Docentes => docentes(app, ui),
                 Seccion::Asignaturas => asignaturas(app, ui),
@@ -602,14 +602,14 @@ fn rejilla(app: &mut MailApp, ui: &mut Ui) {
             let fila = celdas.get(indice).cloned().unwrap_or_default();
             for (dia, clases) in fila.into_iter().enumerate() {
                 ui.vertical(|ui| {
-                    ui.set_min_width(190.0);
+                    ui.set_min_width(156.0);
                     for (leccion, etiqueta, roja) in &clases {
                         tarjeta(app, ui, leccion, etiqueta, *roja);
                     }
                     let nuevo = ui.add(
                         egui::Button::new(RichText::new("+ añadir").size(15.0).color(TENUE))
                             .fill(Color32::from_rgb(0xEC, 0xF0, 0xE4))
-                            .min_size(egui::vec2(180.0, 34.0)),
+                            .min_size(egui::vec2(120.0, 44.0)),
                     );
                     if nuevo.clicked() {
                         app.horario.form = Some(app.horario.formulario_leccion(None, dia, indice));
@@ -629,21 +629,21 @@ fn tarjeta(app: &mut MailApp, ui: &mut Ui, leccion: &Leccion, etiqueta: &Etiquet
         .corner_radius(8.0)
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
-            ui.set_min_width(174.0);
+            ui.set_min_width(140.0);
             if roja {
                 ui.label(RichText::new("⚠ Conflicto").size(14.0).strong().color(ROJO));
             }
             ui.label(RichText::new(&etiqueta.asignatura).size(17.0).strong().color(TINTA));
             ui.label(RichText::new(format!("{} · {}", etiqueta.grupo, etiqueta.tipo)).size(14.0).color(TENUE));
             ui.label(RichText::new(format!("{} · {}", etiqueta.profesor, etiqueta.local)).size(14.0).color(TENUE));
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Editar").size(15.0)).min_size(egui::vec2(76.0, 32.0))).clicked() {
+            ui.horizontal_wrapped(|ui| {
+                if ui.add(egui::Button::new(RichText::new("Editar").size(15.0)).min_size(egui::vec2(0.0, 44.0))).clicked() {
                     let dia = usize::from(leccion.dia);
                     let turno = app.horario.horario.turnos.iter().position(|t| t.id == leccion.turno).unwrap_or(0);
                     let form = app.horario.formulario_leccion(Some(leccion), dia, turno);
                     app.horario.form = Some(form);
                 }
-                if ui.add(egui::Button::new(RichText::new("Quitar").size(15.0).color(ROJO)).min_size(egui::vec2(76.0, 32.0))).clicked() {
+                if ui.add(egui::Button::new(RichText::new("Quitar").size(15.0).color(ROJO)).min_size(egui::vec2(0.0, 44.0))).clicked() {
                     app.horario.borrar = Some(Borrado::Leccion(leccion.id.clone(), etiqueta.asignatura.clone()));
                 }
             });
@@ -752,10 +752,10 @@ fn docentes(app: &mut MailApp, ui: &mut Ui) {
                         ui.label(RichText::new(format!("{horas} h por semana · umbral {umbral}")).size(15.0).color(if sobre { ROJO } else { TENUE }));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(110.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(110.0, 44.0))).clicked() {
                             app.horario.borrar = Some(Borrado::Docente(profesor.id.clone(), profesor.nombre.clone()));
                         }
-                        if ui.add(egui::Button::new(RichText::new("Editar").size(16.0)).min_size(egui::vec2(110.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Editar").size(16.0)).min_size(egui::vec2(110.0, 44.0))).clicked() {
                             let form = app.horario.formulario_docente(Some(&profesor));
                             app.horario.form = Some(form);
                         }
@@ -800,10 +800,10 @@ fn asignaturas(app: &mut MailApp, ui: &mut Ui) {
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(110.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(110.0, 44.0))).clicked() {
                             app.horario.borrar = Some(Borrado::Asignatura(asignatura.id.clone(), asignatura.nombre.clone()));
                         }
-                        if ui.add(egui::Button::new(RichText::new("Editar").size(16.0)).min_size(egui::vec2(110.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Editar").size(16.0)).min_size(egui::vec2(110.0, 44.0))).clicked() {
                             let form = app.horario.formulario_asignatura(Some(&asignatura));
                             app.horario.form = Some(form);
                         }
@@ -858,17 +858,17 @@ fn versiones(app: &mut MailApp, ui: &mut Ui) {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(100.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Eliminar").size(16.0).color(ROJO)).min_size(egui::vec2(100.0, 44.0))).clicked() {
                             app.horario.borrar = Some(Borrado::Version(version.id.clone(), version.nombre.clone()));
                         }
-                        if ui.add(egui::Button::new(RichText::new("Restaurar").size(16.0)).min_size(egui::vec2(110.0, 42.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Restaurar").size(16.0)).min_size(egui::vec2(110.0, 44.0))).clicked() {
                             if let Some(nueva) = app.horario.horario.restaurar_version(&version.id) {
                                 app.horario.horario.activa = nueva;
                                 app.horario.guardar();
                                 app.horario.nota(format!("Restaurada «{}» como versión nueva.", version.nombre));
                             }
                         }
-                        if !es_activa && ui.add(egui::Button::new(RichText::new("Activar").size(16.0)).min_size(egui::vec2(100.0, 42.0))).clicked() {
+                        if !es_activa && ui.add(egui::Button::new(RichText::new("Activar").size(16.0)).min_size(egui::vec2(100.0, 44.0))).clicked() {
                             app.horario.horario.activa = version.id.clone();
                             app.horario.guardar();
                         }

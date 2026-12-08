@@ -72,6 +72,8 @@ mod attachment_open;
 #[cfg(test)]
 mod attachment_preview_rtl_tests;
 #[cfg(test)]
+mod horario_render_tests;
+#[cfg(test)]
 mod horario_tests;
 #[cfg(test)]
 mod keep_pictures_tests;
