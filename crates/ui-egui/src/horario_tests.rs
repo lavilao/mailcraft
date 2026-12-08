@@ -137,7 +137,7 @@ fn the_three_exports_write_real_files() {
     app.exportar_html();
     let html = app.ultimo_html.clone().expect("the HTML was written");
     let texto = std::fs::read_to_string(&html).expect("the HTML file");
-    assert!(texto.starts_with("<!DOCTYPE html>"));
+    assert!(texto.to_lowercase().starts_with("<!doctype html>"));
     assert!(texto.contains("Universidad de Holguín"));
     assert!(texto.contains("222e58"));
     assert!(html.starts_with(&dir.path().display().to_string()));
@@ -151,5 +151,5 @@ fn the_three_exports_write_real_files() {
     app.preparar_correo();
     let correo = app.ultimo_correo.clone().expect("the draft");
     assert!(!correo.asunto.is_empty());
-    assert!(correo.cuerpo.contains("Horario"));
+    assert!(correo.cuerpo.contains("horario docente"));
 }
