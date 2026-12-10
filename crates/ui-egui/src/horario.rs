@@ -829,7 +829,6 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
     heading(ui, "Conflictos y carga");
     let horario = &app.horario.horario;
     let conflictos = analisis::conflictos(horario);
-    let carga = analisis::carga(horario);
     let indicadores = analisis::indicadores(horario);
     ui.label(
         RichText::new(format!(
@@ -849,7 +848,7 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
     );
     ui.separator();
     ui.label(RichText::new(format!("Conflictos y avisos ({})", conflictos.len())).size(19.0).strong().color(AZUL));
-    egui::ScrollArea::vertical().id_salt("horario_conflictos").max_height(300.0).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("horario_conflictos").max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
         if conflictos.is_empty() {
             ui.label(RichText::new("Ninguno: el horario está limpio.").size(16.0).color(VERDE_OSCURO));
         }
@@ -867,7 +866,46 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
     });
     ui.separator();
     ui.label(RichText::new("Carga docente").size(19.0).strong().color(AZUL));
+    maximo_semanal(app, ui);
+    // Read after the maximum may have changed: the summary is never a frame behind the control.
+    let carga = analisis::carga(&app.horario.horario);
+    if carga.en_sobrecarga == 0 {
+        ui.label(RichText::new("Ningún docente pasa del máximo.").size(16.0).color(VERDE_OSCURO));
+    } else {
+        ui.label(
+            RichText::new(format!(
+                "Pasan del máximo: {} de {} docentes ({} h de más por semana).",
+                carga.en_sobrecarga,
+                carga.filas.len(),
+                carga.sobrecarga_total
+            ))
+            .size(16.0)
+            .strong()
+            .color(ROJO),
+        );
+    }
     carga_tabla(ui, &carga);
+}
+
+/// The weekly ceiling every teacher is measured against, changed from the summary itself: the two
+/// large buttons step two hours, which is one meeting in this faculty's timetable.
+fn maximo_semanal(app: &mut MailApp, ui: &mut Ui) {
+    let actual = app.horario.horario.umbral_semanal;
+    let mut nuevo = actual;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Máximo semanal").size(17.0).strong().color(TINTA));
+        if ui.add(egui::Button::new(RichText::new("−").size(20.0)).min_size(egui::vec2(48.0, 44.0))).clicked() {
+            nuevo = actual.saturating_sub(2).max(1);
+        }
+        ui.label(RichText::new(format!("{nuevo} h")).size(19.0).strong().color(AZUL));
+        if ui.add(egui::Button::new(RichText::new("+").size(20.0)).min_size(egui::vec2(48.0, 44.0))).clicked() {
+            nuevo = (actual + 2).min(60);
+        }
+    });
+    if nuevo != actual {
+        app.horario.horario.umbral_semanal = nuevo;
+        app.horario.guardar();
+    }
 }
 
 fn carga_tabla(ui: &mut Ui, carga: &Carga) {

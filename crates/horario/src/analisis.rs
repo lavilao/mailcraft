@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::modelo::{DIAS, Horario, Leccion, nuevo_id};
+use crate::modelo::{DIAS, Horario, Leccion, minutos_de, nuevo_id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nivel {
@@ -58,14 +58,108 @@ fn nombre_clase(horario: &Horario, leccion: &Leccion) -> String {
     format!("{} ({})", etiqueta.asignatura, etiqueta.grupo)
 }
 
-fn agrupar(lecciones: &[Leccion], clave: impl Fn(&Leccion) -> Option<String>) -> BTreeMap<String, Vec<&Leccion>> {
-    let mut mapa: BTreeMap<String, Vec<&Leccion>> = BTreeMap::new();
-    for leccion in lecciones {
-        if let Some(clave) = clave(leccion) {
-            mapa.entry(clave).or_default().push(leccion);
+/// Una clase puesta en el tiempo: qué día y entre qué minutos del día.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ventana {
+    dia: u8,
+    desde: u32,
+    hasta: u32,
+}
+
+impl Ventana {
+    /// Dos clases se pisan si son del mismo día y sus horas se cruzan de verdad: una que acaba a
+    /// las 09:40 y otra que empieza a las 09:40 no se pisan.
+    fn se_pisa(&self, otra: &Self) -> bool {
+        self.dia == otra.dia && self.desde < otra.hasta && otra.desde < self.hasta
+    }
+}
+
+/// La hora de la clase, leída de la franja que la acompaña en el horario.
+fn ventana(horario: &Horario, leccion: &Leccion) -> Option<Ventana> {
+    let turno = horario.turno(&leccion.turno)?;
+    let desde = minutos_de(&turno.inicio)?;
+    let hasta = minutos_de(&turno.fin)?;
+    (hasta > desde).then_some(Ventana { dia: leccion.dia, desde, hasta })
+}
+
+/// Las clases de una misma clave (un docente, un grupo, un local) que se pisan entre sí, agrupadas:
+/// una lista por choque, aunque sean tres clases encadenadas, y sin repetir una clase en dos
+/// choques de la misma clave.
+fn choques(horario: &Horario, clave: impl Fn(&Leccion) -> Option<String>) -> Vec<Vec<&Leccion>> {
+    let mut por_clave: BTreeMap<String, Vec<(&Leccion, Ventana)>> = BTreeMap::new();
+    for leccion in horario.lecciones() {
+        let Some(clave) = clave(leccion) else { continue };
+        let Some(ventana) = ventana(horario, leccion) else { continue };
+        por_clave.entry(clave).or_default().push((leccion, ventana));
+    }
+    let mut salida = Vec::new();
+    for clases in por_clave.values() {
+        let mut visto = vec![false; clases.len()];
+        for primero in 0..clases.len() {
+            if visto.get(primero).copied().unwrap_or(true) {
+                continue;
+            }
+            if let Some(marca) = visto.get_mut(primero) {
+                *marca = true;
+            }
+            let mut grupo = vec![primero];
+            let mut siguiente = 0;
+            while siguiente < grupo.len() {
+                let actual = grupo.get(siguiente).copied().unwrap_or(0);
+                for otro in 0..clases.len() {
+                    if visto.get(otro).copied().unwrap_or(true) {
+                        continue;
+                    }
+                    let pisa = match (clases.get(actual), clases.get(otro)) {
+                        (Some(a), Some(b)) => a.1.se_pisa(&b.1),
+                        _ => false,
+                    };
+                    if pisa {
+                        if let Some(marca) = visto.get_mut(otro) {
+                            *marca = true;
+                        }
+                        grupo.push(otro);
+                    }
+                }
+                siguiente += 1;
+            }
+            if grupo.len() > 1 {
+                salida.push(grupo.into_iter().filter_map(|i| clases.get(i).map(|(leccion, _)| *leccion)).collect());
+            }
         }
     }
-    mapa
+    salida
+}
+
+/// Cada clase del choque con su nombre y su hora: es lo que hay que ver para resolverlo.
+fn detalle_choque(horario: &Horario, grupo: &[&Leccion]) -> String {
+    grupo
+        .iter()
+        .map(|leccion| format!("{} en {}", nombre_clase(horario, leccion), franja_texto(horario, leccion.dia, &leccion.turno)))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// La franja en que el docente declaró que no puede dar clases, cuando la clase cae dentro o se
+/// cruza con ella (una clase de 09:00 a 10:40 no cabe en una franja bloqueada de 08:00 a 09:40).
+fn franja_bloqueada(horario: &Horario, bloqueos: &[String], leccion: &Leccion) -> Option<String> {
+    let clase = ventana(horario, leccion);
+    for bloqueo in bloqueos {
+        let Some((dia, turno)) = bloqueo.split_once('|') else { continue };
+        let Ok(dia) = dia.trim().parse::<u8>() else { continue };
+        let turno = turno.trim();
+        let coincide = match (clase, horario.turno(turno)) {
+            (Some(clase), Some(franja)) => match (minutos_de(&franja.inicio), minutos_de(&franja.fin)) {
+                (Some(desde), Some(hasta)) => dia == clase.dia && desde < clase.hasta && clase.desde < hasta,
+                _ => false,
+            },
+            _ => dia == leccion.dia && turno == leccion.turno,
+        };
+        if coincide {
+            return Some(franja_texto(horario, leccion.dia, turno));
+        }
+    }
+    None
 }
 
 /// Todo lo que está mal o merece revisión en la versión activa, con los errores primero.
@@ -73,81 +167,52 @@ pub fn conflictos(horario: &Horario) -> Vec<Conflicto> {
     let lecciones = horario.lecciones();
     let mut salida = Vec::new();
 
-    let por_docente = agrupar(lecciones, |leccion| {
-        let docente = horario.asignatura(&leccion.asignatura)?.profesor.clone()?;
-        Some(format!("{}|{}|{}", leccion.dia, leccion.turno, docente))
-    });
-    for (clave, lista) in &por_docente {
-        if lista.len() < 2 {
-            continue;
-        }
-        let mut partes = clave.split('|');
-        let dia: u8 = partes.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let turno = partes.next().unwrap_or_default();
-        let docente = partes.next().and_then(|id| horario.profesor(id));
-        let nombres: Vec<String> = lista.iter().map(|l| nombre_clase(horario, l)).collect();
+    for grupo in choques(horario, |clase| horario.asignatura(&clase.asignatura).and_then(|a| a.profesor.clone())) {
+        let docente = grupo
+            .first()
+            .and_then(|clase| horario.asignatura(&clase.asignatura))
+            .and_then(|a| a.profesor.as_deref())
+            .and_then(|id| horario.profesor(id));
         salida.push(Conflicto::error(
             "docente",
             "Docente en dos clases a la vez",
             format!(
-                "{} tiene {} clases en {}: {}.",
+                "{} tiene {} clases que se pisan: {}.",
                 docente.map(|p| p.nombre.as_str()).unwrap_or("Un docente"),
-                lista.len(),
-                franja_texto(horario, dia, turno),
-                nombres.join("; ")
+                grupo.len(),
+                detalle_choque(horario, &grupo)
             ),
-            lista.iter().map(|l| l.id.clone()).collect(),
+            grupo.iter().map(|l| l.id.clone()).collect(),
         ));
     }
 
-    let por_grupo = agrupar(lecciones, |leccion| {
-        let grupo = horario.asignatura(&leccion.asignatura)?.grupo.clone();
-        Some(format!("{}|{}|{}", leccion.dia, leccion.turno, grupo))
-    });
-    for (clave, lista) in &por_grupo {
-        if lista.len() < 2 {
-            continue;
-        }
-        let mut partes = clave.split('|');
-        let dia: u8 = partes.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let turno = partes.next().unwrap_or_default();
-        let grupo = partes.next().and_then(|id| horario.grupo(id));
-        let nombres: Vec<String> = lista.iter().map(|l| nombre_clase(horario, l)).collect();
+    for choque in choques(horario, |clase| horario.asignatura(&clase.asignatura).map(|a| a.grupo.clone())) {
+        let grupo = choque.first().and_then(|clase| horario.asignatura(&clase.asignatura)).and_then(|a| horario.grupo(&a.grupo));
         salida.push(Conflicto::error(
             "grupo",
             "Grupo con dos asignaturas a la vez",
             format!(
-                "El grupo {} tiene {} clases en {}: {}.",
+                "El grupo {} tiene {} clases que se pisan: {}.",
                 grupo.map(|g| g.nombre.as_str()).unwrap_or("desconocido"),
-                lista.len(),
-                franja_texto(horario, dia, turno),
-                nombres.join("; ")
+                choque.len(),
+                detalle_choque(horario, &choque)
             ),
-            lista.iter().map(|l| l.id.clone()).collect(),
+            choque.iter().map(|l| l.id.clone()).collect(),
         ));
     }
 
-    let por_local = agrupar(lecciones, |leccion| leccion.local.clone().map(|local| format!("{}|{}|{}", leccion.dia, leccion.turno, local)));
-    for (clave, lista) in &por_local {
-        if lista.len() < 2 {
-            continue;
-        }
-        let mut partes = clave.split('|');
-        let dia: u8 = partes.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let turno = partes.next().unwrap_or_default();
-        let local = partes.next().and_then(|id| horario.local(id));
-        let nombres: Vec<String> = lista.iter().map(|l| nombre_clase(horario, l)).collect();
+    for choque in choques(horario, |clase| clase.local.clone()) {
+        let local = choque.first().and_then(|clase| clase.local.as_deref()).and_then(|id| horario.local(id));
         salida.push(Conflicto::error(
             "local",
             "Local ocupado por dos grupos",
             format!(
-                "El local {} está asignado a {} clases en {}: {}.",
+                "El local {} está asignado a {} clases que se pisan: {}.",
                 local.map(|l| l.nombre.as_str()).unwrap_or("desconocido"),
-                lista.len(),
-                franja_texto(horario, dia, turno),
-                nombres.join("; ")
+                choque.len(),
+                detalle_choque(horario, &choque)
             ),
-            lista.iter().map(|l| l.id.clone()).collect(),
+            choque.iter().map(|l| l.id.clone()).collect(),
         ));
     }
 
@@ -156,19 +221,13 @@ pub fn conflictos(horario: &Horario) -> Vec<Conflicto> {
         let Some(docente) = horario.asignatura(&leccion.asignatura).and_then(|a| a.profesor.as_deref()).and_then(|id| horario.profesor(id)) else {
             continue;
         };
-        let clave = format!("{}|{}", leccion.dia, leccion.turno);
-        if !docente.bloqueos.contains(&clave) {
+        let Some(bloqueada) = franja_bloqueada(horario, &docente.bloqueos, leccion) else {
             continue;
-        }
+        };
         salida.push(Conflicto::error(
             "disponibilidad",
             "Clase en una franja no disponible del docente",
-            format!(
-                "{} declaró que no puede impartir clases en {}, pero tiene ahí {}.",
-                docente.nombre,
-                franja_texto(horario, leccion.dia, &leccion.turno),
-                nombre_clase(horario, leccion)
-            ),
+            format!("{} declaró que no puede impartir clases en {} y tiene ahí {}.", docente.nombre, bloqueada, nombre_clase(horario, leccion)),
             vec![leccion.id.clone()],
         ));
     }

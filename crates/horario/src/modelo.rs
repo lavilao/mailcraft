@@ -263,6 +263,14 @@ fn con_sufijo(ruta: &Path, sufijo: &str) -> PathBuf {
     PathBuf::from(nombre)
 }
 
+/// `08:40` a los minutos desde la medianoche (520), que es como se mide si dos franjas se pisan.
+pub fn minutos_de(hora: &str) -> Option<u32> {
+    let (horas, minutos) = hora.trim().split_once(':')?;
+    let horas: u32 = horas.trim().parse().ok()?;
+    let minutos: u32 = minutos.trim().parse().ok()?;
+    (horas < 24 && minutos < 60).then_some(horas * 60 + minutos)
+}
+
 pub fn turnos_por_defecto() -> Vec<Turno> {
     vec![
         Turno::nuevo("t1", "08:00", "09:40", 2),

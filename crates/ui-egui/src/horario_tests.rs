@@ -3,7 +3,8 @@
 //! The timetable screen's state, without a window: the forms keep, change and delete what they
 //! say they do, a version is saved and restored, and the three exports write real files.
 
-use mailcraft_horario::modelo::{Filtro, Horario};
+use mailcraft_horario::analisis::conflictos;
+use mailcraft_horario::modelo::{Filtro, Historial, Horario, Leccion, PASOS_DE_DESHACER};
 
 use crate::horario::{Borrado, Formulario, HorarioApp, Seccion};
 
@@ -14,6 +15,26 @@ fn app() -> (HorarioApp, tempfile::TempDir) {
     assert_eq!(app.seccion, Seccion::Horario);
     assert_eq!(app.filtro, Filtro::Todo);
     (app, dir)
+}
+
+/// Two lessons of the same group and teacher in different days: nothing clashes until one is moved
+/// onto the other, which is what the screen has to notice on its own.
+fn plan_sin_choques() -> Horario {
+    let mut horario = Horario::demo();
+    horario.asignaturas.retain(|a| a.id == "a1" || a.id == "a2");
+    for asignatura in &mut horario.asignaturas {
+        asignatura.profesor = Some("p1".to_string());
+        asignatura.grupo = "g1".to_string();
+        asignatura.encuentros = 1;
+        asignatura.local_preferido = Some("l1".to_string());
+    }
+    if let Some(version) = horario.activa_mut() {
+        version.lecciones = vec![
+            Leccion { id: "e1".into(), asignatura: "a1".into(), dia: 0, turno: "t1".into(), local: Some("l1".into()), nota: String::new() },
+            Leccion { id: "e2".into(), asignatura: "a2".into(), dia: 1, turno: "t1".into(), local: Some("l1".into()), nota: String::new() },
+        ];
+    }
+    horario
 }
 
 #[test]
@@ -146,6 +167,45 @@ fn the_three_exports_write_real_files() {
     let correo = app.ultimo_correo.clone().expect("the draft");
     assert!(!correo.asunto.is_empty());
     assert!(correo.cuerpo.contains("horario docente"));
+}
+
+#[test]
+fn los_choques_salen_solos_y_deshacer_los_quita() {
+    let (mut app, _dir) = app();
+    app.horario = plan_sin_choques();
+    app.historial = Historial::nuevo(PASOS_DE_DESHACER);
+    assert!(conflictos(&app.horario).is_empty(), "el punto de partida está limpio");
+
+    // The same lesson is moved onto the other one: one edit, three clashes. Nothing asks for a
+    // refresh: the analysis reads the plan as it is.
+    let indice = app.horario.asignaturas.iter().position(|a| a.id == "a2").expect("a2 is in the plan");
+    app.aplicar_leccion(Formulario::Leccion { id: Some("e2".into()), asignatura: indice, dia: 0, turno: 0, local: 1, nota: String::new() });
+    let tipos: Vec<&str> = conflictos(&app.horario).iter().map(|c| c.tipo).collect();
+    assert!(tipos.contains(&"docente"), "el docente en dos clases: {tipos:?}");
+    assert!(tipos.contains(&"grupo"), "el grupo en dos clases: {tipos:?}");
+    assert!(tipos.contains(&"local"), "el local ocupado dos veces: {tipos:?}");
+
+    app.deshacer();
+    assert!(conflictos(&app.horario).is_empty(), "deshacer quita los tres choques");
+    let en_disco = Horario::cargar(&app.ruta).expect("the saved file");
+    assert!(conflictos(&en_disco).is_empty(), "y el archivo guardado también quedó limpio");
+}
+
+#[test]
+fn la_sobrecarga_se_recalcula_al_cambiar_el_maximo() {
+    let (mut app, _dir) = app();
+    app.horario = plan_sin_choques();
+    // Two lessons of two hours for the same teacher, against a ceiling of twenty.
+    let carga = mailcraft_horario::analisis::carga(&app.horario);
+    let docente = carga.filas.iter().find(|f| f.id == "p1").expect("the teacher of the plan");
+    assert_eq!(docente.horas, 4);
+    assert_eq!(docente.sobrecarga, 0);
+
+    app.horario.umbral_semanal = 3;
+    let carga = mailcraft_horario::analisis::carga(&app.horario);
+    let docente = carga.filas.iter().find(|f| f.id == "p1").expect("the teacher of the plan");
+    assert_eq!(docente.sobrecarga, 1, "una hora por encima del máximo");
+    assert_eq!(carga.en_sobrecarga, 1);
 }
 
 #[test]

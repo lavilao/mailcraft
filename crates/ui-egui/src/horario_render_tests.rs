@@ -12,7 +12,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 
-use crate::horario::{HorarioApp, Seccion};
+use mailcraft_horario::modelo::{Historial, Horario, Leccion, PASOS_DE_DESHACER};
+
+use crate::horario::{Formulario, HorarioApp, Seccion};
 use crate::{MailApp, Services};
 
 /// Wednesday 2026-10-14 16:00 UTC, the sample mailbox's afternoon.
@@ -30,10 +32,16 @@ const CREMA: [u8; 3] = [0xF5, 0xF7, 0xF0];
 /// The window on the sample mailbox, showing the timetable from its demo plan, be it never so
 /// often that the machine's own `horario-uho.json` is what the screen would otherwise open.
 fn ventana() -> Harness<'static, MailApp> {
+    ventana_con(Horario::demo())
+}
+
+/// The same window showing `plan`, with an empty set of undos so a test makes the one it needs.
+fn ventana_con(plan: Horario) -> Harness<'static, MailApp> {
     let mut app = MailApp::new(Session::at(mailcraft_engine::sample::mailbox(NOW, 0), NOW, 0), Services::default());
     app.autosave = false;
     app.horario = HorarioApp::nuevo();
-    app.horario.horario = mailcraft_horario::modelo::Horario::demo();
+    app.horario.horario = plan;
+    app.horario.historial = Historial::nuevo(PASOS_DE_DESHACER);
     app.horario.ruta = std::env::temp_dir().join("horario-render-tests.json");
     app.horario.seccion = Seccion::Horario;
     let mut ventana = Harness::builder()
@@ -140,6 +148,82 @@ fn esta_pintado(ventana: &Harness<'static, MailApp>, img: &image::RgbaImage, eti
     let r = ventana.get_by_label(etiqueta).rect();
     assert!(r.min.x >= 0.0 && r.min.y >= 0.0 && r.max.x <= ANCHO && r.max.y <= ALTO, "«{etiqueta}» is on the screen: {r:?} of {ANCHO}×{ALTO}");
     assert!(tinta(img, r) >= 8, "«{etiqueta}» is painted where the window says it is: {r:?}");
+}
+
+/// Two lessons of the same teacher in the same group, on different days: nothing clashes until one
+/// is moved onto the other.
+fn plan_sin_choques() -> Horario {
+    let mut horario = Horario::demo();
+    horario.asignaturas.retain(|a| a.id == "a1" || a.id == "a2");
+    for asignatura in &mut horario.asignaturas {
+        asignatura.profesor = Some("p1".to_string());
+        asignatura.grupo = "g1".to_string();
+        asignatura.encuentros = 1;
+        asignatura.local_preferido = Some("l1".to_string());
+    }
+    if let Some(version) = horario.activa_mut() {
+        version.lecciones = vec![
+            Leccion { id: "e1".into(), asignatura: "a1".into(), dia: 0, turno: "t1".into(), local: Some("l1".into()), nota: String::new() },
+            Leccion { id: "e2".into(), asignatura: "a2".into(), dia: 1, turno: "t1".into(), local: Some("l1".into()), nota: String::new() },
+        ];
+    }
+    horario
+}
+
+#[test]
+fn a_clashing_plan_is_flagged_and_undo_clears_it() {
+    let mut ventana = ventana_con(plan_sin_choques());
+    assert!(ventana.query_by_label("Problema · Docente en dos clases a la vez").is_none(), "the plan starts clean");
+
+    // One edit: the second lesson is moved onto the first, which puts the teacher, the group and the
+    // room in the same hour. Nothing asks the screen to refresh.
+    let indice = ventana.state().horario.horario.asignaturas.iter().position(|a| a.id == "a2").expect("a2 is in the plan");
+    ventana.state_mut().horario.aplicar_leccion(Formulario::Leccion {
+        id: Some("e2".into()),
+        asignatura: indice,
+        dia: 0,
+        turno: 0,
+        local: 1,
+        nota: String::new(),
+    });
+    ventana.run_steps(3);
+
+    let img = fotograma(&mut ventana, "choques");
+    for titulo in
+        ["Problema · Docente en dos clases a la vez", "Problema · Grupo con dos asignaturas a la vez", "Problema · Local ocupado por dos grupos"]
+    {
+        esta_pintado(&ventana, &img, titulo);
+    }
+    esta_pintado(&ventana, &img, "3 conflicto(s) · 0 aviso(s)");
+
+    // Deshacer puts the plan back, and the notices go with it.
+    ventana.get_by_role_and_label(Role::Button, "Deshacer").click();
+    ventana.run_steps(4);
+    assert!(ventana.query_by_label("Problema · Docente en dos clases a la vez").is_none(), "undo takes the clash off the screen");
+    assert!(ventana.query_by_label("Problema · Local ocupado por dos grupos").is_none(), "and the room's too");
+    let despues = fotograma(&mut ventana, "deshecho");
+    esta_pintado(&ventana, &despues, "0 conflicto(s) · 0 aviso(s)");
+}
+
+#[test]
+fn the_load_summary_names_who_passes_the_ceiling() {
+    let mut ventana = ventana_con(plan_sin_choques());
+    // Two meetings of two hours against a ceiling of two: one teacher, two hours over.
+    ventana.state_mut().horario.horario.umbral_semanal = 2;
+    ventana.run_steps(3);
+    let img = fotograma(&mut ventana, "carga");
+    esta_pintado(&ventana, &img, "Máximo semanal");
+    esta_pintado(&ventana, &img, "Pasan del máximo: 1 de 10 docentes (2 h de más por semana).");
+    esta_pintado(&ventana, &img, "sobrecarga +2 h");
+
+    // The two buttons step the ceiling, and the plan is written with it.
+    let antes = ventana.state().horario.horario.umbral_semanal;
+    ventana.get_by_role_and_label(Role::Button, "+").click();
+    ventana.run_steps(3);
+    assert_eq!(ventana.state().horario.horario.umbral_semanal, antes + 2, "the + button raises the ceiling");
+    ventana.get_by_role_and_label(Role::Button, "−").click();
+    ventana.run_steps(3);
+    assert_eq!(ventana.state().horario.horario.umbral_semanal, antes, "and − lowers it back");
 }
 
 #[test]
