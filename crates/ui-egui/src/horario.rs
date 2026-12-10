@@ -878,6 +878,8 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
         if conflictos.is_empty() {
             ui.label(RichText::new("Ninguno: el horario está limpio.").size(16.0).color(VERDE_OSCURO));
         }
+        // Teacher, group and room clashes usually name the same move: it is offered once.
+        let mut ofrecidas: std::collections::HashSet<(String, u8, String)> = std::collections::HashSet::new();
         for conflicto in &conflictos {
             let color = if conflicto.es_error() { ROJO } else { AMBAR };
             ui.label(
@@ -888,7 +890,10 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
             );
             ui.label(RichText::new(&conflicto.detalle).size(15.0).color(TINTA));
             if let Some(sugerencia) = conflicto.sugerencia.clone() {
-                if ui.add(egui::Button::new(RichText::new(&sugerencia.texto).size(16.0)).min_size(egui::vec2(0.0, 44.0))).clicked() {
+                let clave = (sugerencia.leccion.clone(), sugerencia.dia, sugerencia.turno.clone());
+                if ofrecidas.insert(clave)
+                    && ui.add(egui::Button::new(RichText::new(&sugerencia.texto).size(16.0)).min_size(egui::vec2(0.0, 44.0))).clicked()
+                {
                     app.horario.mover_leccion(&sugerencia);
                 }
             }
