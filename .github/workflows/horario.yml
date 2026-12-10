@@ -138,7 +138,7 @@ jobs:
       - name: Show the frame in the checks tab
         if: always()
         run: |
-          miniatura=target/horario-shots/horario-rejilla-mini.png
+          miniatura=target/horario-shots/horario-rejilla-tiny.png
           if [ -f "$miniatura" ]; then
             echo "::notice title=Fotograma del horario (PNG en base64)::$(base64 -w0 "$miniatura")"
           fi

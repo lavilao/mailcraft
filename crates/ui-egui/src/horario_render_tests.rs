@@ -61,21 +61,21 @@ fn fotograma(ventana: &mut Harness<'static, MailApp>, nombre: &str) -> image::Rg
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).expect("a folder for the shots");
         img.save(dir.join(format!("horario-{nombre}.png"))).expect("save the shot");
-        miniatura(&img).save(dir.join(format!("horario-{nombre}-mini.png"))).expect("save the small shot");
+        miniatura(&img, 20).save(dir.join(format!("horario-{nombre}-mini.png"))).expect("save the small shot");
+        miniatura(&img, 40).save(dir.join(format!("horario-{nombre}-tiny.png"))).expect("save the smallest shot");
     }
     img
 }
 
-/// The frame shrunk by averaging 20×20 blocks of pixels: enough to see where the header, the grid,
-/// the side panel and the cards are, small enough to travel in a line of the checks tab.
-fn miniatura(img: &image::RgbaImage) -> image::RgbaImage {
-    const BLOQUE: u32 = 20;
-    let (ancho, alto) = (img.width() / BLOQUE, img.height() / BLOQUE);
+/// The frame shrunk by averaging `bloque`×`bloque` blocks of pixels: enough to see where the header,
+/// the grid, the side panel and the cards are, small enough to travel in a line of the checks tab.
+fn miniatura(img: &image::RgbaImage, bloque: u32) -> image::RgbaImage {
+    let (ancho, alto) = (img.width() / bloque, img.height() / bloque);
     image::RgbaImage::from_fn(ancho, alto, |x, y| {
         let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
-        for dx in 0..BLOQUE {
-            for dy in 0..BLOQUE {
-                let p = img.get_pixel(x * BLOQUE + dx, y * BLOQUE + dy);
+        for dx in 0..bloque {
+            for dy in 0..bloque {
+                let p = img.get_pixel(x * bloque + dx, y * bloque + dy);
                 r += u32::from(p[0]);
                 g += u32::from(p[1]);
                 b += u32::from(p[2]);
