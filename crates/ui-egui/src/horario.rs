@@ -6,7 +6,7 @@
 //! colours, with controls made large for a claustrum that reads them at a distance.
 
 use egui::{Color32, FontId, RichText, TextStyle, Ui};
-use mailcraft_horario::analisis::{self, Carga, FilaCarga, Propuesta};
+use mailcraft_horario::analisis::{self, Carga, EstadoCarga, FilaCarga, Propuesta};
 use mailcraft_horario::exportar::{self, Correo};
 use mailcraft_horario::modelo::{
     Apertura, Asignatura, CARRERAS, CATEGORIAS, DEPARTAMENTOS, DIAS, Etiqueta, Filtro, Historial, Horario, Leccion, PASOS_DE_DESHACER, Profesor,
@@ -908,23 +908,22 @@ fn maximo_semanal(app: &mut MailApp, ui: &mut Ui) {
     }
 }
 
+/// One teacher per row, wrapped: a narrow panel must not push the last column off the window.
 fn carga_tabla(ui: &mut Ui, carga: &Carga) {
-    egui::Grid::new("horario_carga").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
-        for encabezado in ["Docente", "Horas", "Umbral", "Estado"] {
-            ui.label(RichText::new(encabezado).size(15.0).strong().color(TENUE));
-        }
-        ui.end_row();
-        for fila in &carga.filas {
-            let FilaCarga { nombre, horas, umbral, sobrecarga, .. } = fila;
-            let color = if *sobrecarga > 0 { ROJO } else { TINTA };
-            ui.label(RichText::new(nombre).size(15.0).color(color));
-            ui.label(RichText::new(horas.to_string()).size(16.0).strong().color(color));
-            ui.label(RichText::new(umbral.to_string()).size(15.0).color(TENUE));
-            let texto = if *sobrecarga > 0 { format!("sobrecarga +{sobrecarga} h") } else { "normal".to_string() };
-            ui.label(RichText::new(texto).size(15.0).color(color));
-            ui.end_row();
-        }
-    });
+    for fila in &carga.filas {
+        let FilaCarga { nombre, horas, umbral, sobrecarga, estado, .. } = fila;
+        let color = if *sobrecarga > 0 { ROJO } else { TINTA };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(nombre).size(16.0).strong().color(color));
+            ui.label(RichText::new(format!("{horas} h de {umbral} h")).size(15.0).color(TENUE));
+            let texto = match estado {
+                EstadoCarga::Sobrecarga => format!("sobrecarga +{sobrecarga} h"),
+                EstadoCarga::Limite => "en el máximo".to_string(),
+                EstadoCarga::Normal => "en orden".to_string(),
+            };
+            ui.label(RichText::new(texto).size(15.0).strong().color(color));
+        });
+    }
     ui.add_space(4.0);
     ui.label(
         RichText::new(format!("Total {} h · promedio {:.1} h · desviación media {:.1} h", carga.total_horas, carga.promedio, carga.desviacion_media))
