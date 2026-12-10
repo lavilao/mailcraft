@@ -89,6 +89,43 @@ fn tres_clases_encadenadas_son_un_solo_choque() {
 }
 
 #[test]
+fn el_choque_trae_una_franja_libre_y_mover_ahi_lo_resuelve() {
+    let turnos = vec![Turno::nuevo("t1", "08:00", "09:40", 2), Turno::nuevo("t2", "09:40", "11:20", 2)];
+    let horario = plan(turnos, vec![clase("e1", "a1", 0, "t1", Some("l1")), clase("e2", "a2", 0, "t1", Some("l2"))]);
+    let docente = conflictos(&horario).into_iter().find(|c| c.tipo == "docente").expect("el choque del docente");
+    let sugerencia = docente.sugerencia.expect("el aviso trae una franja libre");
+    assert!(sugerencia.texto.starts_with("Mover «"), "dice que se mueve una clase: {}", sugerencia.texto);
+    assert!(sugerencia.texto.contains("–"), "y a qué hora: {}", sugerencia.texto);
+    assert!(sugerencia.dia != 0 || sugerencia.turno != "t1", "no propone la misma hora: {sugerencia:?}");
+
+    let mut movido = horario.clone();
+    if let Some(version) = movido.activa_mut()
+        && let Some(slot) = version.lecciones.iter_mut().find(|l| l.id == sugerencia.leccion)
+    {
+        slot.dia = sugerencia.dia;
+        slot.turno = sugerencia.turno.clone();
+    }
+    let choques: Vec<_> = conflictos(&movido).into_iter().filter(|c| matches!(c.tipo, "docente" | "grupo" | "local" | "disponibilidad")).collect();
+    assert!(choques.is_empty(), "la franja sugerida resuelve el choque: {choques:?}");
+}
+
+#[test]
+fn la_franja_sugerida_respeta_la_disponibilidad_del_docente() {
+    let turnos = vec![Turno::nuevo("t1", "08:00", "09:40", 2), Turno::nuevo("t2", "09:40", "11:20", 2)];
+    let mut horario = plan(turnos, vec![clase("e1", "a1", 0, "t1", Some("l1")), clase("e2", "a2", 0, "t1", Some("l2"))]);
+    // Every candidate but Thursday's second slot is declared unavailable, so only that one is left.
+    let bloqueos: Vec<String> =
+        (0..5u8).flat_map(|dia| ["t1", "t2"].into_iter().map(move |turno| format!("{dia}|{turno}"))).filter(|bloqueo| bloqueo != "3|t2").collect();
+    if let Some(docente) = horario.profesores.iter_mut().find(|p| p.id == "p1") {
+        docente.bloqueos = bloqueos;
+    }
+    let docente = conflictos(&horario).into_iter().find(|c| c.tipo == "docente").expect("el choque del docente");
+    let sugerencia = docente.sugerencia.expect("queda una franja libre");
+    assert_eq!((sugerencia.dia, sugerencia.turno.as_str()), (3, "t2"), "solo propone la que el docente tiene libre: {sugerencia:?}");
+    assert!(sugerencia.texto.contains("jueves"), "y la nombra: {}", sugerencia.texto);
+}
+
+#[test]
 fn el_maximo_separa_el_limite_de_la_sobrecarga() {
     let lecciones = vec![clase("e1", "a1", 0, "t1", None), clase("e2", "a1", 1, "t1", None)];
     let mut horario = plan(vec![Turno::nuevo("t1", "08:00", "09:40", 2)], lecciones);

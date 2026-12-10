@@ -192,6 +192,26 @@ fn los_choques_salen_solos_y_deshacer_los_quita() {
 }
 
 #[test]
+fn la_sugerencia_del_choque_mueve_la_clase_y_lo_guarda() {
+    let (mut app, _dir) = app();
+    app.horario = plan_sin_choques();
+    app.historial = Historial::nuevo(PASOS_DE_DESHACER);
+    let indice = app.horario.asignaturas.iter().position(|a| a.id == "a2").expect("a2 is in the plan");
+    app.aplicar_leccion(Formulario::Leccion { id: Some("e2".into()), asignatura: indice, dia: 0, turno: 0, local: 1, nota: String::new() });
+
+    let choque = conflictos(&app.horario).into_iter().find(|c| c.tipo == "docente").expect("el choque del docente");
+    let sugerencia = choque.sugerencia.expect("el aviso trae una franja libre");
+    assert!(sugerencia.texto.starts_with("Mover «"), "el botón dice qué mueve: {}", sugerencia.texto);
+    assert!(app.mover_leccion(&sugerencia), "la clase se mueve a la franja sugerida");
+    assert!(conflictos(&app.horario).is_empty(), "y el choque desaparece: {:?}", conflictos(&app.horario));
+    let en_disco = Horario::cargar(&app.ruta).expect("the saved file");
+    assert!(conflictos(&en_disco).is_empty(), "el archivo guardado también quedó limpio");
+
+    app.deshacer();
+    assert!(conflictos(&app.horario).iter().any(|c| c.tipo == "docente"), "deshacer devuelve el choque");
+}
+
+#[test]
 fn la_sobrecarga_se_recalcula_al_cambiar_el_maximo() {
     let (mut app, _dir) = app();
     app.horario = plan_sin_choques();

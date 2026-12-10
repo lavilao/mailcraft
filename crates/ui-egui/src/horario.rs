@@ -406,6 +406,32 @@ impl HorarioApp {
         self.guardar();
     }
 
+    /// Moves one lesson to the free slot the analysis suggested, keeping the plan as it was so the
+    /// move can be undone. Returns whether the lesson moved.
+    pub(crate) fn mover_leccion(&mut self, sugerencia: &analisis::Sugerencia) -> bool {
+        let valida =
+            self.horario.turnos.iter().any(|t| t.id == sugerencia.turno) && self.horario.lecciones().iter().any(|l| l.id == sugerencia.leccion);
+        if !valida {
+            self.nota("La clase o la franja de la sugerencia ya no existen.");
+            return false;
+        }
+        self.recuerdo("Mover una clase a una franja libre");
+        let Some(version) = self.horario.activa_mut() else {
+            self.nota("No hay una versión del horario que editar.");
+            return false;
+        };
+        let Some(slot) = version.lecciones.iter_mut().find(|l| l.id == sugerencia.leccion) else {
+            return false;
+        };
+        slot.dia = sugerencia.dia;
+        slot.turno = sugerencia.turno.clone();
+        self.horario.tocar();
+        if self.guardar() {
+            self.nota("Clase movida y guardada. Puedes deshacerlo con «Deshacer».");
+        }
+        true
+    }
+
     /* ------------------------------------------------------------------ */
     /* Deletions                                                           */
     /* ------------------------------------------------------------------ */
@@ -861,6 +887,11 @@ fn analisis(app: &mut MailApp, ui: &mut Ui) {
                     .color(color),
             );
             ui.label(RichText::new(&conflicto.detalle).size(15.0).color(TINTA));
+            if let Some(sugerencia) = conflicto.sugerencia.clone() {
+                if ui.add(egui::Button::new(RichText::new(&sugerencia.texto).size(16.0)).min_size(egui::vec2(0.0, 44.0))).clicked() {
+                    app.horario.mover_leccion(&sugerencia);
+                }
+            }
             ui.add_space(4.0);
         }
     });

@@ -12,6 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 
+use mailcraft_horario::analisis::conflictos;
 use mailcraft_horario::modelo::{Historial, Horario, Leccion, PASOS_DE_DESHACER};
 
 use crate::horario::{Formulario, HorarioApp, Seccion};
@@ -202,6 +203,35 @@ fn a_clashing_plan_is_flagged_and_undo_clears_it() {
     assert!(ventana.query_by_label("Problema · Docente en dos clases a la vez").is_none(), "undo takes the clash off the screen");
     assert!(ventana.query_by_label("Problema · Local ocupado por dos grupos").is_none(), "and the room's too");
     let despues = fotograma(&mut ventana, "deshecho");
+    esta_pintado(&ventana, &despues, "0 conflicto(s) · 0 aviso(s)");
+}
+
+#[test]
+fn a_clash_offers_a_free_slot_and_its_button_moves_the_class() {
+    let mut ventana = ventana_con(plan_sin_choques());
+    let indice = ventana.state().horario.horario.asignaturas.iter().position(|a| a.id == "a2").expect("a2 is in the plan");
+    ventana.state_mut().horario.aplicar_leccion(Formulario::Leccion {
+        id: Some("e2".into()),
+        asignatura: indice,
+        dia: 0,
+        turno: 0,
+        local: 1,
+        nota: String::new(),
+    });
+    ventana.run_steps(3);
+
+    // The notice carries the free slot, and the screen paints it as a button.
+    let sugerencia = conflictos(&ventana.state().horario.horario).into_iter().find_map(|c| c.sugerencia).expect("un choque trae una franja libre");
+    let img = fotograma(&mut ventana, "sugerencia");
+    esta_pintado(&ventana, &img, &sugerencia.texto);
+    let boton = ventana.get_by_role_and_label(Role::Button, &sugerencia.texto).rect();
+    assert!(boton.height() >= 44.0, "la sugerencia es un botón grande: {}", boton.height());
+    assert!(boton.max.x <= ANCHO && boton.max.y <= ALTO, "y cabe en la ventana: {boton:?}");
+
+    ventana.get_by_role_and_label(Role::Button, &sugerencia.texto).click();
+    ventana.run_steps(4);
+    assert!(conflictos(&ventana.state().horario.horario).is_empty(), "el botón mueve la clase y quita el choque");
+    let despues = fotograma(&mut ventana, "sugerencia-usada");
     esta_pintado(&ventana, &despues, "0 conflicto(s) · 0 aviso(s)");
 }
 
