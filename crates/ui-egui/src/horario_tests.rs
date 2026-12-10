@@ -9,20 +9,10 @@ use crate::horario::{Borrado, Formulario, HorarioApp, Seccion};
 
 fn app() -> (HorarioApp, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let mut app = HorarioApp {
-        horario: Horario::demo(),
-        seccion: Seccion::Horario,
-        filtro: Filtro::Todo,
-        ruta: dir.path().join("horario.json"),
-        aviso: None,
-        form: None,
-        borrar: None,
-        propuesta: None,
-        ultimo_html: None,
-        ultimo_ics: None,
-        ultimo_correo: None,
-    };
-    app.guardar();
+    let app = HorarioApp::desde(dir.path().join("horario.json"));
+    assert!(app.horario.lecciones().len() > 20, "the example plan");
+    assert_eq!(app.seccion, Seccion::Horario);
+    assert_eq!(app.filtro, Filtro::Todo);
     (app, dir)
 }
 
@@ -156,4 +146,85 @@ fn the_three_exports_write_real_files() {
     let correo = app.ultimo_correo.clone().expect("the draft");
     assert!(!correo.asunto.is_empty());
     assert!(correo.cuerpo.contains("horario docente"));
+}
+
+#[test]
+fn deshacer_devuelve_el_horario_como_estaba_y_lo_guarda() {
+    let (mut app, _dir) = app();
+    let antes = app.horario.profesores.len();
+    app.aplicar_docente(Formulario::Docente {
+        id: None,
+        nombre: "MsC. Se Deshace".into(),
+        categoria: 0,
+        departamento: 0,
+        correo: "deshacer@uho.edu.cu".into(),
+        umbral: String::new(),
+    });
+    assert_eq!(app.horario.profesores.len(), antes + 1);
+    assert_eq!(app.historial.etiqueta(), Some("Agregar docente"));
+
+    app.deshacer();
+    assert_eq!(app.horario.profesores.len(), antes, "volvió el claustro de antes");
+    let en_disco = Horario::cargar(&app.ruta).expect("the saved file");
+    assert_eq!(en_disco.profesores.len(), antes, "el archivo también volvió");
+
+    let lecciones = app.horario.lecciones().len();
+    let primera = app.horario.lecciones().first().cloned().expect("the example has lessons");
+    app.aplicar_borrado(Borrado::Leccion(primera.id.clone(), "una clase".into()));
+    assert_eq!(app.horario.lecciones().len(), lecciones - 1);
+    app.deshacer();
+    assert_eq!(app.horario.lecciones().len(), lecciones);
+    assert!(app.horario.lecciones().iter().any(|l| l.id == primera.id));
+}
+
+#[test]
+fn un_archivo_danado_se_abre_sin_escribir_encima() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let ruta = dir.path().join("horario.json");
+    let roto = "{ roto ";
+    std::fs::write(&ruta, roto).expect("write the damaged file");
+
+    let mut app = HorarioApp::desde(ruta.clone());
+    assert!(app.danado.is_some(), "the window knows the file is damaged");
+    assert_eq!(std::fs::read_to_string(&ruta).expect("the damaged file"), roto);
+
+    // Editing works, but nothing is written over the file.
+    app.aplicar_docente(Formulario::Docente {
+        id: None,
+        nombre: "MsC. Sin Guardar".into(),
+        categoria: 0,
+        departamento: 0,
+        correo: String::new(),
+        umbral: String::new(),
+    });
+    assert_eq!(std::fs::read_to_string(&ruta).expect("the damaged file"), roto);
+    assert!(app.aviso.is_some(), "the window says why it did not save");
+
+    // Saying so starts a new plan and keeps the damaged file beside it.
+    app.apartar_danado();
+    assert!(app.danado.is_none());
+    assert!(dir.path().join("horario.json.danado").exists(), "the damaged file is kept");
+    let nuevo = Horario::cargar(&ruta).expect("the new plan on disk");
+    assert!(nuevo.profesores.len() >= 10, "the plan on screen was written");
+}
+
+#[test]
+fn la_copia_de_seguridad_devuelve_el_guardado_anterior() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let ruta = dir.path().join("horario.json");
+    let mut horario = Horario::demo();
+    horario.curso = "2025-2026".into();
+    horario.guardar_seguro(&ruta).expect("the first save");
+    horario.curso = "2026-2027".into();
+    horario.guardar_seguro(&ruta).expect("the second save");
+    std::fs::write(&ruta, "{ roto ").expect("damage the file");
+
+    let mut app = HorarioApp::desde(ruta.clone());
+    assert!(app.danado.is_some());
+    app.usar_respaldo();
+    assert!(app.danado.is_none(), "the file is readable again");
+    assert_eq!(app.horario.curso, "2025-2026", "the copy is the save before the last one");
+    let en_disco = Horario::cargar(&ruta).expect("the file reads again");
+    assert_eq!(en_disco.curso, "2025-2026");
+    assert!(dir.path().join("horario.json.danado").exists(), "the damaged file is kept");
 }

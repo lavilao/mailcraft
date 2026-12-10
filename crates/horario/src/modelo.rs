@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -227,6 +227,40 @@ pub fn fecha_corta(iso: &str) -> String {
         [ano, mes, dia] => format!("{dia}/{mes}/{ano}"),
         _ => iso.to_string(),
     }
+}
+
+/// Qué se encontró al abrir el archivo del horario.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Apertura {
+    /// No había archivo: el horario empieza con el ejemplo.
+    Nueva,
+    /// El archivo se leyó sin problemas.
+    Cargado(Box<Horario>),
+    /// Había archivo pero no se pudo leer. Se deja intacto para no perder nada.
+    Danado(String),
+}
+
+/// Abre el horario de `ruta` sin escribir nada: separa el archivo que falta del que está dañado,
+/// que es lo que permite no pisar un horario real con los datos de ejemplo.
+pub fn abrir(ruta: &Path) -> Apertura {
+    if !ruta.exists() {
+        return Apertura::Nueva;
+    }
+    match Horario::cargar(ruta) {
+        Ok(horario) => Apertura::Cargado(Box::new(horario)),
+        Err(e) => Apertura::Danado(e.to_string()),
+    }
+}
+
+/// La copia del guardado anterior: `horario-uho.json.bak`.
+pub fn ruta_respaldo(ruta: &Path) -> PathBuf {
+    con_sufijo(ruta, ".bak")
+}
+
+fn con_sufijo(ruta: &Path, sufijo: &str) -> PathBuf {
+    let mut nombre = ruta.as_os_str().to_os_string();
+    nombre.push(sufijo);
+    PathBuf::from(nombre)
 }
 
 pub fn turnos_por_defecto() -> Vec<Turno> {
@@ -587,6 +621,39 @@ impl Horario {
         std::fs::write(ruta, texto)
     }
 
+    /// Escribe el horario sin dejarlo a medias: primero un archivo temporal y solo después el
+    /// definitivo. El archivo que había queda como copia de seguridad (`.bak`) antes de sustituirlo,
+    /// así un guardado roto nunca borra el horario del semestre.
+    pub fn guardar_seguro(&self, ruta: &Path) -> io::Result<()> {
+        let texto = serde_json::to_string_pretty(self).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        let temporal = con_sufijo(ruta, ".tmp");
+        std::fs::write(&temporal, texto)?;
+        if ruta.exists()
+            && let Err(e) = std::fs::copy(ruta, ruta_respaldo(ruta))
+        {
+            let _ = std::fs::remove_file(&temporal);
+            return Err(e);
+        }
+        if let Err(e) = std::fs::rename(&temporal, ruta) {
+            let _ = std::fs::remove_file(&temporal);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// El horario de la copia de seguridad, si la hay.
+    pub fn cargar_respaldo(ruta: &Path) -> io::Result<Self> {
+        Self::cargar(&ruta_respaldo(ruta))
+    }
+
+    /// Aparta un archivo que no se pudo leer con el sufijo `.danado`, para poder empezar de cero
+    /// sin perder lo que había.
+    pub fn apartar(ruta: &Path) -> io::Result<PathBuf> {
+        let destino = con_sufijo(ruta, ".danado");
+        std::fs::rename(ruta, &destino)?;
+        Ok(destino)
+    }
+
     pub fn respaldo_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string())
     }
@@ -835,5 +902,59 @@ impl Horario {
         };
         horario.normalizar();
         horario
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Deshacer                                                           */
+/* ------------------------------------------------------------------ */
+
+/// Cuántos cambios se pueden deshacer.
+pub const PASOS_DE_DESHACER: usize = 30;
+
+/// Un cambio ya hecho, con el horario tal como estaba antes.
+#[derive(Debug, Clone)]
+pub struct Paso {
+    pub etiqueta: String,
+    pub horario: Horario,
+}
+
+/// El camino de vuelta: una copia del horario antes de cada cambio, hasta un límite.
+#[derive(Debug, Clone)]
+pub struct Historial {
+    pasos: Vec<Paso>,
+    limite: usize,
+}
+
+impl Historial {
+    pub fn nuevo(limite: usize) -> Self {
+        Historial { pasos: Vec::new(), limite: limite.max(1) }
+    }
+
+    /// Guarda cómo estaba el horario antes de un cambio. Al llegar al límite se olvida el paso más
+    /// viejo, para que la memoria no crezca sin fin.
+    pub fn registrar(&mut self, etiqueta: &str, horario: &Horario) {
+        self.pasos.push(Paso { etiqueta: etiqueta.to_string(), horario: horario.clone() });
+        while self.pasos.len() > self.limite {
+            self.pasos.remove(0);
+        }
+    }
+
+    /// Devuelve el horario anterior y lo quita de la lista.
+    pub fn deshacer(&mut self) -> Option<Paso> {
+        self.pasos.pop()
+    }
+
+    pub fn puede_deshacer(&self) -> bool {
+        !self.pasos.is_empty()
+    }
+
+    /// Qué haría «Deshacer», para el botón.
+    pub fn etiqueta(&self) -> Option<&str> {
+        self.pasos.last().map(|paso| paso.etiqueta.as_str())
+    }
+
+    pub fn pasos(&self) -> usize {
+        self.pasos.len()
     }
 }

@@ -9,7 +9,8 @@ use egui::{Color32, FontId, RichText, TextStyle, Ui};
 use mailcraft_horario::analisis::{self, Carga, FilaCarga, Propuesta};
 use mailcraft_horario::exportar::{self, Correo};
 use mailcraft_horario::modelo::{
-    Asignatura, CARRERAS, CATEGORIAS, DEPARTAMENTOS, DIAS, Etiqueta, Filtro, Horario, Leccion, Profesor, TIPOS_ACTIVIDAD, Turno, nuevo_id,
+    Apertura, Asignatura, CARRERAS, CATEGORIAS, DEPARTAMENTOS, DIAS, Etiqueta, Filtro, Historial, Horario, Leccion, PASOS_DE_DESHACER, Profesor,
+    TIPOS_ACTIVIDAD, Turno, nuevo_id,
 };
 
 use crate::MailApp;
@@ -109,14 +110,24 @@ pub struct HorarioApp {
     pub ultimo_html: Option<String>,
     pub ultimo_ics: Option<String>,
     pub ultimo_correo: Option<Correo>,
+    /// Set when the file on disk exists but could not be read: the plan is not written over it.
+    pub danado: Option<String>,
+    pub historial: Historial,
 }
 
 impl HorarioApp {
     pub fn nuevo() -> Self {
         let ruta = std::env::current_dir().map(|dir| dir.join("horario-uho.json")).unwrap_or_else(|_| std::path::PathBuf::from("horario-uho.json"));
-        let (horario, existe) = match Horario::cargar(&ruta) {
-            Ok(horario) => (horario, true),
-            Err(_) => (Horario::demo(), false),
+        Self::desde(ruta)
+    }
+
+    /// Opens the plan at `ruta`. A file that cannot be read is never overwritten: the window shows
+    /// the example, says why, and waits for the owner to pick the backup or a fresh plan.
+    pub(crate) fn desde(ruta: std::path::PathBuf) -> Self {
+        let (horario, danado, existe) = match mailcraft_horario::modelo::abrir(&ruta) {
+            Apertura::Nueva => (Horario::demo(), None, false),
+            Apertura::Cargado(horario) => (*horario, None, true),
+            Apertura::Danado(mensaje) => (Horario::demo(), Some(mensaje), true),
         };
         let mut app = HorarioApp {
             horario,
@@ -130,6 +141,8 @@ impl HorarioApp {
             ultimo_html: None,
             ultimo_ics: None,
             ultimo_correo: None,
+            danado,
+            historial: Historial::nuevo(PASOS_DE_DESHACER),
         };
         if !existe {
             app.guardar();
@@ -137,10 +150,75 @@ impl HorarioApp {
         app
     }
 
-    /// Writes the plan beside the data file, and says so when it could not.
-    pub(crate) fn guardar(&mut self) {
-        if let Err(e) = self.horario.guardar(&self.ruta) {
-            self.aviso = Some(format!("No se pudo guardar el horario: {e}"));
+    /// Writes the plan beside the data file, and says so when it could not. Returns whether the
+    /// file was written, so a caller can keep the error message instead of its own notice.
+    pub(crate) fn guardar(&mut self) -> bool {
+        if self.danado.is_some() {
+            self.aviso = Some("El archivo del horario no se pudo leer. Elige qué hacer con él antes de guardar.".into());
+            return false;
+        }
+        match self.horario.guardar_seguro(&self.ruta) {
+            Ok(()) => true,
+            Err(e) => {
+                self.aviso = Some(format!("No se pudo guardar el horario: {e}"));
+                false
+            }
+        }
+    }
+
+    /// Keeps how the plan was before a change, so it can be undone.
+    fn recuerdo(&mut self, etiqueta: &str) {
+        self.historial.registrar(etiqueta, &self.horario);
+    }
+
+    /// Goes back to the plan as it was before the last change and writes it.
+    pub(crate) fn deshacer(&mut self) {
+        let Some(paso) = self.historial.deshacer() else {
+            self.nota("No hay ningún cambio que deshacer.");
+            return;
+        };
+        self.horario = paso.horario;
+        if self.guardar() {
+            self.nota(format!("Deshecho: {}. El horario quedó guardado.", paso.etiqueta));
+        }
+    }
+
+    /// Reads the previous save back. The damaged file is moved aside first, so the backup is not
+    /// replaced by it on the way in.
+    pub(crate) fn usar_respaldo(&mut self) {
+        let respaldo = match Horario::cargar_respaldo(&self.ruta) {
+            Ok(horario) => horario,
+            Err(e) => {
+                self.nota(format!("La copia de seguridad no se pudo leer: {e}"));
+                return;
+            }
+        };
+        match Horario::apartar(&self.ruta) {
+            Ok(destino) => {
+                self.horario = respaldo;
+                self.danado = None;
+                self.historial = Historial::nuevo(PASOS_DE_DESHACER);
+                if self.guardar() {
+                    self.nota(format!(
+                        "Se abrió la copia de seguridad. El archivo dañado quedó en {}. El último cambio hecho antes de abrirla se perdió.",
+                        destino.display()
+                    ));
+                }
+            }
+            Err(e) => self.nota(format!("No se pudo apartar el archivo dañado: {e}")),
+        }
+    }
+
+    /// Starts a plan from the example, keeping the damaged file with a `.danado` suffix.
+    pub(crate) fn apartar_danado(&mut self) {
+        match Horario::apartar(&self.ruta) {
+            Ok(destino) => {
+                self.danado = None;
+                if self.guardar() {
+                    self.nota(format!("El archivo dañado quedó en {}. Se empezó un horario nuevo con lo que había en pantalla.", destino.display()));
+                }
+            }
+            Err(e) => self.nota(format!("No se pudo apartar el archivo dañado: {e}")),
         }
     }
 
@@ -175,6 +253,8 @@ impl HorarioApp {
         let categoria = CATEGORIAS.get(categoria).copied().unwrap_or("Instructor").to_string();
         let departamento = DEPARTAMENTOS.get(departamento).copied().unwrap_or("Informática").to_string();
         let umbral = umbral.trim().parse::<u32>().ok().filter(|u| *u > 0);
+        let editando = id.is_some();
+        self.recuerdo(if editando { "Editar docente" } else { "Agregar docente" });
         match id {
             Some(id) => {
                 if let Some(profesor) = self.horario.profesores.iter_mut().find(|p| p.id == id) {
@@ -244,6 +324,8 @@ impl HorarioApp {
         let tipo = TIPOS_ACTIVIDAD.get(tipo).copied().unwrap_or("Conferencia").to_string();
         let encuentros = encuentros.trim().parse::<u32>().ok().unwrap_or(1).clamp(1, 6);
         let horas = horas.trim().parse::<u32>().ok().unwrap_or(2).clamp(1, 8);
+        let editando = id.is_some();
+        self.recuerdo(if editando { "Editar asignatura" } else { "Agregar asignatura" });
         match id {
             Some(id) => {
                 if let Some(asignatura) = self.horario.asignaturas.iter_mut().find(|a| a.id == id) {
@@ -305,6 +387,8 @@ impl HorarioApp {
         };
         let dia = u8::try_from(dia.min(DIAS.len().saturating_sub(1))).unwrap_or(0);
         let local = if local == 0 { None } else { self.horario.locales.get(local - 1).map(|l| l.id.clone()) };
+        let editando = id.is_some();
+        self.recuerdo(if editando { "Editar lección" } else { "Agregar lección" });
         let leccion = Leccion { id: id.clone().unwrap_or_else(|| nuevo_id("e")), asignatura, dia, turno, local, nota: nota.trim().to_string() };
         let Some(version) = self.horario.activa_mut() else {
             self.nota("No hay una versión del horario que editar.");
@@ -327,6 +411,13 @@ impl HorarioApp {
     /* ------------------------------------------------------------------ */
 
     pub(crate) fn aplicar_borrado(&mut self, borrado: Borrado) {
+        let etiqueta = match &borrado {
+            Borrado::Docente(..) => "Eliminar docente",
+            Borrado::Asignatura(..) => "Eliminar asignatura",
+            Borrado::Leccion(..) => "Quitar una clase del horario",
+            Borrado::Version(..) => "Eliminar versión",
+        };
+        let copia = self.horario.clone();
         match borrado {
             Borrado::Docente(id, _) => {
                 self.horario.profesores.retain(|p| p.id != id);
@@ -355,9 +446,11 @@ impl HorarioApp {
                 }
             },
         }
+        self.historial.registrar(etiqueta, &copia);
         self.horario.tocar();
-        self.guardar();
-        self.nota("Eliminado. El cambio quedó guardado.");
+        if self.guardar() {
+            self.nota(format!("Eliminado y guardado. Puedes deshacerlo con «Deshacer»: {etiqueta}."));
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -365,9 +458,35 @@ impl HorarioApp {
     /* ------------------------------------------------------------------ */
 
     pub(crate) fn guardar_version(&mut self, nombre: &str, nota: &str) {
+        self.recuerdo("Guardar una versión nueva");
         self.horario.crear_version(nombre, nota);
+        if self.guardar() {
+            self.nota(format!("Versión guardada: {}", self.horario.activa().map(|v| v.nombre.clone()).unwrap_or_default()));
+        }
+    }
+
+    /// Puts another saved version in front, keeping the one that was there.
+    pub(crate) fn activar_version(&mut self, id: &str) {
+        if self.horario.activa == id {
+            return;
+        }
+        self.recuerdo("Activar otra versión");
+        self.horario.activa = id.to_string();
         self.guardar();
-        self.nota(format!("Versión guardada: {}", self.horario.activa().map(|v| v.nombre.clone()).unwrap_or_default()));
+    }
+
+    /// Brings a saved version back as a new one.
+    pub(crate) fn restaurar(&mut self, id: &str, nombre: &str) {
+        let copia = self.horario.clone();
+        let Some(nueva) = self.horario.restaurar_version(id) else {
+            self.nota("La versión ya no existe.");
+            return;
+        };
+        self.historial.registrar("Restaurar una versión", &copia);
+        self.horario.activa = nueva;
+        if self.guardar() {
+            self.nota(format!("Restaurada «{nombre}» como versión nueva."));
+        }
     }
 
     pub(crate) fn exportar_html(&mut self) {
@@ -417,12 +536,21 @@ impl HorarioApp {
 pub fn show(app: &mut MailApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     estilo(&ctx);
+    // Ctrl+Z (Cmd+Z) undoes the last change, except while a form has the keyboard.
+    let atajo = app.horario.form.is_none()
+        && app.horario.borrar.is_none()
+        && ctx.memory(|memoria| memoria.focused().is_none())
+        && ui.input(|i| i.key_pressed(egui::Key::Z) && i.modifiers.command);
+    if atajo {
+        app.horario.deshacer();
+    }
     ui.scope(|ui| {
         egui::Panel::right("horario_analisis").exact_size(400.0).resizable(true).frame(egui::Frame::NONE.fill(CREMA)).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| analisis(app, ui));
         });
         egui::Panel::top("horario_cabecera").frame(egui::Frame::NONE.fill(AZUL)).show(ui, |ui| cabecera(app, ui));
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(CREMA)).show(ui, |ui| {
+            aviso_danado(app, ui);
             if let Some(aviso) = app.horario.aviso.clone() {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("· {aviso}")).size(16.0).color(VERDE_OSCURO));
@@ -509,8 +637,54 @@ fn cabecera(app: &mut MailApp, ui: &mut Ui) {
                 app.horario.seccion = seccion;
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(18.0);
+            let disponible = app.horario.historial.puede_deshacer();
+            let ultimo = app.horario.historial.etiqueta().map(|e| e.to_string());
+            let tinta = if disponible { AZUL } else { Color32::from_rgb(0x8C, 0x97, 0xB4) };
+            let fondo = if disponible { VERDE } else { Color32::from_rgb(0x3A, 0x47, 0x6E) };
+            let boton = egui::Button::new(RichText::new("Deshacer").size(18.0).strong().color(tinta)).fill(fondo).min_size(egui::vec2(150.0, 48.0));
+            let ayuda = match &ultimo {
+                Some(etiqueta) => format!("Deshacer: {etiqueta} (Ctrl+Z)"),
+                None => "No hay cambios que deshacer".to_string(),
+            };
+            if ui.add_enabled(disponible, boton).on_hover_text(RichText::new(ayuda).size(17.0)).clicked() {
+                app.horario.deshacer();
+            }
+        });
     });
     ui.add_space(10.0);
+}
+
+/// The file on disk could not be read: the window says so and never writes over it until the owner
+/// chooses between the previous save and a fresh plan.
+fn aviso_danado(app: &mut MailApp, ui: &mut Ui) {
+    let Some(mensaje) = app.horario.danado.clone() else { return };
+    let respaldo = mailcraft_horario::modelo::ruta_respaldo(&app.horario.ruta);
+    egui::Frame::NONE.fill(Color32::from_rgb(0xFF, 0xF1, 0xEF)).stroke(egui::Stroke::new(2.0, ROJO)).inner_margin(egui::Margin::same(12)).show(
+        ui,
+        |ui| {
+            ui.label(RichText::new("El archivo del horario no se pudo leer").size(21.0).strong().color(ROJO));
+            ui.label(
+                RichText::new("Lo que se ve es el horario de ejemplo. No se escribirá nada encima del archivo hasta que elijas qué hacer con él.")
+                    .size(17.0)
+                    .color(TINTA),
+            );
+            ui.label(RichText::new(format!("Archivo: {}", app.horario.ruta.display())).size(15.0).color(TENUE));
+            ui.label(RichText::new(format!("Copia de seguridad: {}", respaldo.display())).size(15.0).color(TENUE));
+            ui.label(RichText::new(format!("Motivo: {mensaje}")).size(15.0).color(TENUE));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if grande(ui, "Usar la copia de seguridad").clicked() {
+                    app.horario.usar_respaldo();
+                }
+                if grande(ui, "Empezar de cero (el archivo dañado se guarda aparte)").clicked() {
+                    app.horario.apartar_danado();
+                }
+            });
+        },
+    );
+    ui.separator();
 }
 
 /// The filter every section and every export works with.
@@ -821,6 +995,14 @@ fn versiones(app: &mut MailApp, ui: &mut Ui) {
             .size(16.0)
             .color(TENUE),
     );
+    ui.label(
+        RichText::new(format!(
+            "Cada guardado deja el archivo anterior como copia de seguridad: {}",
+            mailcraft_horario::modelo::ruta_respaldo(&app.horario.ruta).display()
+        ))
+        .size(15.0)
+        .color(TENUE),
+    );
     ui.horizontal(|ui| {
         if verde(ui, "+ Guardar versión actual").clicked() {
             app.horario.form = Some(Formulario::Version { nombre: String::new(), nota: String::new() });
@@ -862,15 +1044,10 @@ fn versiones(app: &mut MailApp, ui: &mut Ui) {
                             app.horario.borrar = Some(Borrado::Version(version.id.clone(), version.nombre.clone()));
                         }
                         if ui.add(egui::Button::new(RichText::new("Restaurar").size(16.0)).min_size(egui::vec2(110.0, 44.0))).clicked() {
-                            if let Some(nueva) = app.horario.horario.restaurar_version(&version.id) {
-                                app.horario.horario.activa = nueva;
-                                app.horario.guardar();
-                                app.horario.nota(format!("Restaurada «{}» como versión nueva.", version.nombre));
-                            }
+                            app.horario.restaurar(&version.id, &version.nombre);
                         }
                         if !es_activa && ui.add(egui::Button::new(RichText::new("Activar").size(16.0)).min_size(egui::vec2(100.0, 44.0))).clicked() {
-                            app.horario.horario.activa = version.id.clone();
-                            app.horario.guardar();
+                            app.horario.activar_version(&version.id);
                         }
                     });
                 });
@@ -1133,7 +1310,7 @@ fn confirmacion(app: &mut MailApp, ctx: &egui::Context) {
         Borrado::Docente(_, nombre) => (format!("¿Eliminar al docente «{nombre}»? Sus asignaturas quedarán sin docente."), "Eliminar docente"),
         Borrado::Asignatura(_, nombre) => (format!("¿Eliminar la asignatura «{nombre}» y sus clases del horario?"), "Eliminar asignatura"),
         Borrado::Leccion(_, nombre) => (format!("¿Quitar del horario la clase de «{nombre}»?"), "Quitar la clase"),
-        Borrado::Version(_, nombre) => (format!("¿Eliminar la versión «{nombre}»? No se puede deshacer."), "Eliminar versión"),
+        Borrado::Version(_, nombre) => (format!("¿Eliminar la versión «{nombre}»? Podrás deshacerlo desde el botón Deshacer."), "Eliminar versión"),
     };
     let mut si = false;
     let mut no = false;
@@ -1195,6 +1372,7 @@ fn propuesta(app: &mut MailApp, ctx: &egui::Context) {
         });
     });
     if aplicar {
+        app.horario.recuerdo("Aplicar la propuesta del generador");
         if let Some(version) = app.horario.horario.activa_mut() {
             version.lecciones = propuesta.lecciones.clone();
         }

@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Pruebas del modelo del horario.
 
-use crate::modelo::{Filtro, Horario, fecha_corta, lunes_de, nuevo_id, sumar_dias};
+use std::path::PathBuf;
+
+use crate::modelo::{Apertura, Filtro, Historial, Horario, abrir, fecha_corta, lunes_de, nuevo_id, ruta_respaldo, sumar_dias};
+
+fn carpeta_de_prueba() -> PathBuf {
+    let carpeta = std::env::temp_dir().join(nuevo_id("horario-prueba"));
+    let _ = std::fs::create_dir_all(&carpeta);
+    carpeta
+}
 
 #[test]
 fn el_ejemplo_trae_docentes_grupos_asignaturas_y_clases() {
@@ -118,6 +126,72 @@ fn el_horario_se_guarda_y_se_vuelve_a_leer() {
     assert_eq!(leido.profesores, horario.profesores);
     assert_eq!(leido.lecciones(), horario.lecciones());
     assert_eq!(leido.activa, horario.activa);
+}
+
+#[test]
+fn un_archivo_danado_no_se_toca_al_abrirlo() {
+    let carpeta = carpeta_de_prueba();
+    let ruta = carpeta.join("horario.json");
+    let roto = "{ esto no es un horario ";
+    std::fs::write(&ruta, roto).expect("escribir el archivo dañado");
+
+    match abrir(&ruta) {
+        Apertura::Danado(mensaje) => assert!(!mensaje.is_empty(), "el motivo del fallo"),
+        otro => panic!("esperaba un archivo dañado, llegó {otro:?}"),
+    }
+    assert_eq!(std::fs::read_to_string(&ruta).expect("el archivo sigue ahí"), roto);
+
+    let apartado = Horario::apartar(&ruta).expect("apartar el dañado");
+    assert!(!ruta.exists(), "el archivo dañado ya no ocupa su nombre");
+    assert_eq!(std::fs::read_to_string(&apartado).expect("el dañado apartado"), roto);
+    assert_eq!(abrir(&ruta), Apertura::Nueva, "sin archivo se empieza de nuevo");
+    let _ = std::fs::remove_dir_all(&carpeta);
+}
+
+#[test]
+fn cada_guardado_deja_el_anterior_como_copia() {
+    let carpeta = carpeta_de_prueba();
+    let ruta = carpeta.join("horario.json");
+    let mut horario = Horario::demo();
+
+    horario.guardar_seguro(&ruta).expect("el primer guardado");
+    assert!(!ruta_respaldo(&ruta).exists(), "el primer guardado no tiene anterior");
+
+    horario.curso = "2027-2028".to_string();
+    horario.guardar_seguro(&ruta).expect("el segundo guardado");
+    assert!(ruta_respaldo(&ruta).exists(), "el segundo guardado guarda el primero");
+
+    let actual = Horario::cargar(&ruta).expect("el archivo nuevo");
+    assert_eq!(actual.curso, "2027-2028");
+    let copia = Horario::cargar_respaldo(&ruta).expect("la copia de seguridad");
+    assert_eq!(copia.curso, "2026-2027");
+    assert!(!carpeta.join("horario.json.tmp").exists(), "el archivo temporal no se queda");
+    let _ = std::fs::remove_dir_all(&carpeta);
+}
+
+#[test]
+fn el_historial_devuelve_el_estado_anterior_y_respeta_el_limite() {
+    let mut horario = Horario::demo();
+    let mut historial = Historial::nuevo(3);
+    assert!(!historial.puede_deshacer());
+    assert_eq!(historial.etiqueta(), None);
+
+    let antes = horario.profesores.len();
+    let modelo = horario.profesores.first().cloned().expect("el ejemplo trae docentes");
+    for paso in 0..5 {
+        historial.registrar(&format!("paso {paso}"), &horario);
+        let mut copia = modelo.clone();
+        copia.id = nuevo_id("p");
+        horario.profesores.push(copia);
+    }
+    assert_eq!(horario.profesores.len(), antes + 5);
+    assert_eq!(historial.pasos(), 3, "solo se recuerdan los últimos tres cambios");
+    assert_eq!(historial.etiqueta(), Some("paso 4"));
+
+    let vuelta = historial.deshacer().expect("un paso");
+    assert_eq!(vuelta.etiqueta, "paso 4");
+    assert_eq!(vuelta.horario.profesores.len(), antes + 4);
+    assert_eq!(historial.etiqueta(), Some("paso 3"));
 }
 
 #[test]
