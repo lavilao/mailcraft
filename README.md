@@ -31,6 +31,14 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 
 </div>
 
+## Esta copia es el generador de horarios de la UHO
+
+Este repositorio es un fork de MailCraft convertido en el **Generador de horarios docentes de la Universidad de Holguín (MAIPA)**. La app es una ventana de escritorio, la misma ventana de MailCraft con la pestaña **Horario**; no es un programa aparte.
+
+- **Abrir la ventana:** `cargo run --release -p mailcraft`. El módulo que se abre es *Horario*.
+- **El binario de la ventana es `mailcraft`.** El otro binario, `horario-uho`, es solo una herramienta de línea de comandos (`cargo run -q -p mailcraft-horario -- resumen`): imprime el resumen, genera y exporta, pero no dibuja nada. Si lo que se abrió fue un texto en la consola, se ejecutó ese binario.
+- El dominio (docentes, grupos, aulas, franjas, clases, versiones, conflictos, carga y exportaciones) vive en `crates/horario`; la pantalla, en `crates/ui-egui/src/horario.rs`.
+
 ## What works today
 
 - **Mail:** accounts, nested folders and favourites, a virtualised message list grouped by date (or sender, importance), sort, filters, conversations, pinning, a reading pane (right, bottom or off) whose text you can select and copy, flags with due dates, colour categories, importance, junk and archive, move and copy (or drag onto a folder), two-step delete with a question before anything is gone for good, Send / Receive › Work Offline, and how far back each account keeps its mail in full on this computer (older mail keeps its headers and preview and comes down again when opened), flag and delete on the row under the pointer, a click on a row's left edge to switch read and unread, a double-click to open a message in a window of its own, drag accounts into the order you want, undo and redo for all of it.

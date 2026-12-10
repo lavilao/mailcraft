@@ -94,6 +94,14 @@ jobs:
         run: cargo check -p mailcraft --all-targets
       - name: Link the desktop app (the check this repository's fork could not run)
         run: cargo build -p mailcraft
+      # The window itself, so that what is downloaded here is the graphical app and not the
+      # command line tool of the `build` job below.
+      - name: Keep the window
+        uses: actions/upload-artifact@v4
+        with:
+          name: horario-uho-escritorio-linux
+          path: target/debug/mailcraft
+          if-no-files-found: error
       - name: Clippy the engine and the timetable crate
         run: cargo clippy -p mailcraft-engine -p mailcraft-horario --all-targets -- -D warnings
 
@@ -154,7 +162,7 @@ jobs:
           fi
 
   build:
-    name: Build the command line tool
+    name: Build the command line tool (horario-uho)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -176,7 +184,7 @@ jobs:
           test -s horario.html && test -s horario.ics
       - uses: actions/upload-artifact@v4
         with:
-          name: horario-uho-linux
+          name: horario-uho-cli-linux
           path: |
             target/release/horario-uho
             horario.html
